@@ -1,0 +1,2603 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>マップクリッターGO！〜リアル地図おさんぽキャッチ〜</title>
+<link id="leaflet-css" rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+:root {
+  --emerald: #10b981;
+  --emerald-dark: #059669;
+  --sky: #0ea5e9;
+  --sky-dark: #0284c7;
+  --amber: #f59e0b;
+  --rose: #f43f5e;
+  --purple: #8b5cf6;
+  --glass: rgba(255, 255, 255, 0.92);
+  --ink: #0f172a;
+  --muted: #64748b;
+  --shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "BIZ UDPGothic", system-ui, -apple-system, sans-serif;
+  background: #e0f2fe;
+  color: var(--ink);
+  touch-action: manipulation;
+}
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  outline: none;
+  transition: transform 0.1s ease, opacity 0.15s ease;
+}
+button:active { transform: scale(0.95); }
+#app {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+#map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  background: #cfe8d5;
+}
+/* 地図テーマ（CSSフィルタでタイルサーバーを変えずに切替） */
+body.theme-osm .leaflet-tile-pane { filter: none; }
+body.theme-pastel .leaflet-tile-pane {
+  filter: saturate(1.18) brightness(1.06) contrast(0.92) hue-rotate(-8deg);
+}
+body.theme-night .leaflet-tile-pane {
+  filter: invert(0.92) hue-rotate(190deg) brightness(0.82) contrast(1.08) saturate(0.75);
+}
+.leaflet-control-attribution {
+  font-size: 9px !important;
+  background: rgba(255,255,255,0.78) !important;
+  padding: 1px 5px !important;
+  border-radius: 6px 0 0 0 !important;
+  margin-bottom: calc(var(--safe-bottom) + 64px) !important;
+}
+.leaflet-control-zoom { display: none !important; }
+
+/* カスタムLeafletマーカー */
+.trainer-wrap {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.trainer-pulse {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.28);
+  border: 2px solid rgba(16, 185, 129, 0.7);
+  animation: pulseRing 2s ease-out infinite;
+}
+.trainer-cone {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 14px solid transparent;
+  border-right: 14px solid transparent;
+  border-bottom: 24px solid rgba(14, 165, 233, 0.38);
+  transform-origin: 50% 40px;
+  pointer-events: none;
+}
+.trainer-avatar {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  border: 3px solid #fff;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  z-index: 2;
+}
+@keyframes pulseRing {
+  0% { transform: scale(0.65); opacity: 0.9; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+
+.spot-marker {
+  width: 42px;
+  height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  position: relative;
+}
+.spot-diamond {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  transform: rotate(45deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px solid #fff;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.28);
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  transition: transform 0.2s ease;
+}
+.spot-diamond > span {
+  transform: rotate(-45deg);
+  font-size: 14px;
+  line-height: 1;
+}
+.spot-marker.cooldown .spot-diamond {
+  background: linear-gradient(135deg, #c084fc, #7e22ce);
+}
+.spot-marker.in-range .spot-diamond {
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.55), 0 0 16px #38bdf8;
+  animation: bobSpot 1.4s ease-in-out infinite;
+}
+.spot-marker.in-range.cooldown .spot-diamond {
+  box-shadow: 0 0 0 4px rgba(192, 132, 252, 0.45);
+  animation: none;
+}
+.spot-cd-tag {
+  position: absolute;
+  top: -8px;
+  background: #581c87;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.spot-stem {
+  width: 3px;
+  height: 10px;
+  background: rgba(255,255,255,0.9);
+  border-radius: 2px;
+  margin-top: 2px;
+}
+@keyframes bobSpot {
+  0%, 100% { transform: rotate(45deg) translateY(0); }
+  50% { transform: rotate(45deg) translateY(-4px); }
+}
+
+.critter-marker {
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  filter: drop-shadow(0 4px 6px rgba(0,0,0,0.28));
+}
+.critter-marker.in-range::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 2px solid #fde047;
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.8);
+  animation: pulseRing 1.8s ease-out infinite;
+}
+.critter-marker.shiny::after {
+  content: "✨";
+  position: absolute;
+  top: -2px;
+  right: 0;
+  font-size: 14px;
+  animation: sparkle 1.2s ease-in-out infinite;
+}
+@keyframes sparkle {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  50% { transform: scale(1.25) rotate(12deg); opacity: 0.7; }
+}
+.critter-marker svg { width: 48px; height: 48px; }
+
+/* タイトルオーバーレイ */
+#title-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--safe-top) + 36px) 20px calc(var(--safe-bottom) + 28px);
+  background: linear-gradient(160deg, #0ea5e9 0%, #38bdf8 38%, #10b981 100%);
+  color: #fff;
+  text-align: center;
+}
+#title-overlay.hidden { display: none; }
+.title-hero { margin-top: 2vh; }
+.title-pill {
+  display: inline-block;
+  background: rgba(255,255,255,0.22);
+  border: 1.5px solid rgba(255,255,255,0.6);
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  margin-bottom: 12px;
+}
+.title-main {
+  font-size: clamp(28px, 7.5vw, 46px);
+  font-weight: 900;
+  line-height: 1.15;
+  text-shadow: 0 4px 0 #047857, 0 10px 24px rgba(0,0,0,0.25);
+}
+.title-sub {
+  font-size: clamp(14px, 3.8vw, 18px);
+  font-weight: 800;
+  color: #fef08a;
+  margin-top: 8px;
+  text-shadow: 0 2px 6px rgba(0,0,0,0.22);
+}
+.title-monsters {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.title-monsters > div {
+  width: 78px;
+  height: 78px;
+  animation: floatY 2.6s ease-in-out infinite;
+}
+.title-monsters > div:nth-child(2) { width: 92px; height: 92px; animation-delay: 0.4s; }
+.title-monsters > div:nth-child(3) { animation-delay: 0.8s; }
+@keyframes floatY {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-9px); }
+}
+.title-buttons {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.btn-title-gps {
+  width: 100%;
+  padding: 15px 18px;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(180deg, #10b981, #059669);
+  border: 3px solid #fff;
+  box-shadow: 0 6px 0 #065f46, 0 12px 24px rgba(0,0,0,0.22);
+}
+.btn-title-manual {
+  width: 100%;
+  padding: 14px 18px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 900;
+  color: #0f766e;
+  background: #fff;
+  border: 2.5px solid #a7f3d0;
+  box-shadow: 0 6px 0 rgba(0,0,0,0.12);
+}
+.title-note {
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(15,23,42,0.45);
+  padding: 8px 12px;
+  border-radius: 12px;
+  line-height: 1.45;
+}
+
+/* HUD */
+#hud {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+#hud.hidden { display: none; }
+.hud-top {
+  position: absolute;
+  top: calc(var(--safe-top) + 8px);
+  left: calc(var(--safe-left) + 8px);
+  right: calc(var(--safe-right) + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: auto;
+}
+.trainer-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--glass);
+  border: 2px solid #fff;
+  border-radius: 999px;
+  padding: 4px 11px 4px 4px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  min-width: 0;
+}
+.lv-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 2px solid #fff;
+}
+.trainer-stats { display: flex; flex-direction: column; gap: 2px; font-size: 11px; font-weight: 800; line-height: 1.1; }
+.trainer-stats .sub { color: #b45309; font-size: 10px; }
+.mode-toggle {
+  background: #475569;
+  color: #fff;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  padding: 7px 11px;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+.mode-toggle.gps { background: linear-gradient(135deg, #10b981, #059669); }
+.mode-toggle.manual { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--glass);
+  border: 2px solid #fff;
+  box-shadow: var(--shadow);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.gps-badge {
+  background: rgba(15, 23, 42, 0.78);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  backdrop-filter: blur(4px);
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+.dot.ok { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+.dot.warn { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+.dot.err { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+.dot.sim { background: #a855f7; box-shadow: 0 0 6px #a855f7; }
+
+/* トースト＆速度警告 */
+#speed-warning {
+  display: none;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: var(--shadow);
+  align-self: center;
+  text-align: center;
+}
+#speed-warning.show { display: block; }
+#toast {
+  position: absolute;
+  top: calc(var(--safe-top) + 108px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  z-index: 90;
+  background: rgba(15, 23, 42, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 8px 16px;
+  border-radius: 999px;
+  max-width: 92vw;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* 右側ツールボタン */
+.hud-right-tools {
+  position: absolute;
+  right: calc(var(--safe-right) + 10px);
+  bottom: calc(var(--safe-bottom) + 84px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+.tool-pill {
+  background: var(--glass);
+  color: var(--ink);
+  border: 2px solid #fff;
+  border-radius: 999px;
+  padding: 7px 11px;
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: var(--shadow);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.tool-pill.active {
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #fff;
+}
+.tool-pill.walk-active {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+}
+
+/* バーチャルジョイスティック（手動モード用） */
+#joystick-zone {
+  position: absolute;
+  left: calc(var(--safe-left) + 14px);
+  bottom: calc(var(--safe-bottom) + 84px);
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.32);
+  border: 2.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 25;
+}
+#joystick-zone.hidden { display: none; }
+#joystick-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff, #cbd5e1);
+  border: 2.5px solid #fff;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+  pointer-events: none;
+}
+
+/* 下部メインボタン */
+.hud-bottom-center {
+  position: absolute;
+  bottom: calc(var(--safe-bottom) + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: auto;
+}
+.pokeball-menu-btn {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ef4444 0%, #ef4444 46%, #1e293b 46%, #1e293b 54%, #ffffff 54%, #ffffff 100%);
+  border: 3.5px solid #fff;
+  box-shadow: 0 8px 22px rgba(0,0,0,0.32);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pokeball-menu-btn::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3.5px solid #1e293b;
+}
+.menu-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #fff;
+  display: none;
+}
+.menu-badge.show { display: block; }
+
+/* 捕獲画面オーバーレイ */
+#catch-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 52%, #4ade80 52%, #16a34a 100%);
+  padding: calc(var(--safe-top) + 12px) 12px calc(var(--safe-bottom) + 12px);
+}
+#catch-screen.active { display: flex; }
+#catch-screen.bg-pastel {
+  background: linear-gradient(180deg, #fbcfe8 0%, #fef3c7 52%, #86efac 52%, #10b981 100%);
+}
+#catch-screen.bg-night {
+  background: linear-gradient(180deg, #0f172a 0%, #312e81 52%, #14532d 52%, #052e16 100%);
+}
+.catch-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  z-index: 5;
+}
+.catch-flee-btn {
+  background: rgba(15,23,42,0.55);
+  color: #fff;
+  border: 2px solid rgba(255,255,255,0.6);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 800;
+}
+.catch-info-card {
+  background: rgba(15,23,42,0.72);
+  color: #fff;
+  border: 2px solid rgba(255,255,255,0.45);
+  border-radius: 16px;
+  padding: 8px 14px;
+  text-align: right;
+  backdrop-filter: blur(4px);
+}
+.catch-info-cp { font-size: 13px; font-weight: 900; color: #fde047; }
+.catch-info-name { font-size: 17px; font-weight: 900; }
+.catch-info-type { font-size: 10px; font-weight: 800; opacity: 0.9; }
+
+.catch-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+#catch-target-wrap {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: -12vh;
+}
+#catch-critter-svg {
+  width: 165px;
+  height: 165px;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+  animation: floatY 2.4s ease-in-out infinite;
+  filter: drop-shadow(0 12px 16px rgba(0,0,0,0.32));
+}
+#catch-critter-svg.absorbed { transform: scale(0.08); opacity: 0; animation: none; }
+.ring-outer {
+  position: absolute;
+  width: 156px;
+  height: 156px;
+  border-radius: 50%;
+  border: 4px solid rgba(255,255,255,0.88);
+  pointer-events: none;
+}
+#catch-ring-inner {
+  position: absolute;
+  width: 156px;
+  height: 156px;
+  border-radius: 50%;
+  border: 5px solid #22c55e;
+  pointer-events: none;
+}
+#throw-feedback {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 28px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 3px 0 rgba(0,0,0,0.45), 0 0 18px rgba(253,224,71,0.9);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 10;
+  white-space: nowrap;
+}
+#throw-feedback.show { opacity: 1; transform: translateX(-50%) scale(1.1); }
+#active-berry-pill {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15,23,42,0.7);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  display: none;
+}
+#active-berry-pill.show { display: block; }
+
+#ball-entity {
+  position: absolute;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  cursor: grab;
+  touch-action: none;
+  z-index: 8;
+  box-shadow: 0 8px 18px rgba(0,0,0,0.34);
+  border: 3.5px solid #1e293b;
+  background: linear-gradient(180deg, #ef4444 0%, #ef4444 47%, #1e293b 47%, #1e293b 55%, #fff 55%, #fff 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#ball-entity.super { background: linear-gradient(180deg, #2563eb 0%, #2563eb 47%, #1e293b 47%, #1e293b 55%, #fff 55%, #fff 100%); }
+#ball-entity.hyper { background: linear-gradient(180deg, #eab308 0%, #eab308 47%, #1e293b 47%, #1e293b 55%, #fff 55%, #fff 100%); }
+#ball-entity::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3.5px solid #1e293b;
+}
+#ball-entity.curve-glow {
+  box-shadow: 0 0 0 6px rgba(253, 224, 71, 0.55), 0 0 24px #fde047;
+}
+@keyframes shakeBall {
+  0%, 100% { transform: translate(-50%, 0) rotate(0deg); }
+  25% { transform: translate(-50%, 0) rotate(-18deg); }
+  75% { transform: translate(-50%, 0) rotate(18deg); }
+}
+#ball-entity.shaking { animation: shakeBall 0.35s ease; }
+
+.catch-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 5;
+}
+.catch-quick-row { display: flex; justify-content: center; }
+.btn-quick-throw {
+  background: rgba(255,255,255,0.92);
+  color: #0f172a;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+}
+.catch-item-bar {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.c-item-btn {
+  background: var(--glass);
+  border: 2.5px solid #fff;
+  border-radius: 14px;
+  padding: 5px 7px;
+  min-width: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+}
+.c-item-btn.selected { border-color: #10b981; background: #ecfdf5; transform: translateY(-3px); }
+.c-item-btn .cnt { font-size: 11px; font-weight: 900; color: var(--muted); }
+
+/* 汎用モーダル */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(5px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.modal-backdrop.active { display: flex; }
+.modal-sheet {
+  background: #f8fafc;
+  width: 100%;
+  max-width: 520px;
+  max-height: 86dvh;
+  border-radius: 24px;
+  border: 3px solid #fff;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #fff;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-head h3 { margin: 0; font-size: 16px; font-weight: 900; }
+.modal-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.28);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+}
+.modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: #fff;
+  border-bottom: 1.5px solid #e2e8f0;
+}
+.m-tab {
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 10px 2px;
+  border-bottom: 3px solid transparent;
+}
+.m-tab.active { color: #059669; border-bottom-color: #10b981; }
+.modal-body {
+  padding: 14px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 1;
+}
+
+/* スポット回転モーダル */
+#spot-disc {
+  width: 196px;
+  height: 196px;
+  margin: 14px auto;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #7dd3fc, #0284c7);
+  border: 8px solid #fff;
+  box-shadow: 0 12px 30px rgba(2, 132, 199, 0.38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64px;
+  color: #fff;
+  touch-action: none;
+  cursor: pointer;
+}
+#spot-disc.cooldown {
+  background: radial-gradient(circle at 35% 30%, #d8b4fe, #7e22ce);
+  box-shadow: 0 12px 30px rgba(126, 34, 206, 0.3);
+}
+#spot-disc.spinning {
+  animation: spinDisc 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes spinDisc {
+  0% { transform: rotateY(0deg) scale(1); }
+  50% { transform: rotateY(540deg) scale(1.06); }
+  100% { transform: rotateY(1080deg) scale(1); }
+}
+
+/* カード・リスト */
+.grid-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+@media (min-width: 480px) { .grid-cards { grid-template-columns: repeat(4, 1fr); } }
+.card {
+  background: #fff;
+  border: 2px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 7px 5px;
+  text-align: center;
+  position: relative;
+  cursor: pointer;
+}
+.card.shiny { border-color: #f59e0b; background: linear-gradient(180deg, #fffbeb, #fff); }
+.card svg { width: 58px; height: 58px; display: block; margin: 0 auto; }
+.card .cp { font-size: 11px; font-weight: 900; color: #0f766e; }
+.card .nm { font-size: 10.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.sil svg { filter: brightness(0) opacity(0.32); }
+.fav-star { position: absolute; top: 4px; right: 5px; font-size: 12px; }
+
+.row-item {
+  background: #fff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 10px 16px;
+  border-radius: 999px;
+}
+.btn-secondary {
+  background: #e2e8f0;
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 12px;
+  padding: 8px 13px;
+  border-radius: 999px;
+}
+.btn-danger {
+  background: #ef4444;
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 9px 16px;
+  border-radius: 999px;
+}
+.type-pill {
+  display: inline-block;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  margin: 2px;
+}
+.prog-bar { width: 100%; height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+.prog-fill { height: 100%; background: linear-gradient(90deg, #0ea5e9, #10b981); }
+.diag-box {
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10.5px;
+  padding: 10px;
+  border-radius: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>
+</head>
+<body class="theme-pastel">
+<div id="app">
+  <div id="map"></div>
+
+  <!-- タイトル画面 -->
+  <div id="title-overlay">
+    <div class="title-hero">
+      <div class="title-pill">REAL MAP &amp; GPS WALK</div>
+      <div class="title-main">マップクリッターGO！</div>
+      <div class="title-sub">〜リアル地図おさんぽキャッチ〜</div>
+    </div>
+    <div class="title-monsters" id="title-monsters"></div>
+    <div class="title-buttons">
+      <button id="btn-start-gps" class="btn-title-gps">📡 実GPSで始める</button>
+      <button id="btn-start-manual" class="btn-title-manual">🎮 屋内テスト（手動）で始める</button>
+      <div class="title-note">
+        ⚠️ 歩きスマホは危険です。安全な場所で立ち止まって操作してください。<br>
+        初期地点：千葉県八千代市周辺（OpenStreetMap連動）
+      </div>
+    </div>
+  </div>
+
+  <!-- マップHUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-row">
+        <div class="trainer-chip" id="btn-open-trainer">
+          <div class="lv-badge" id="hud-lv">Lv1</div>
+          <div class="trainer-stats">
+            <span id="hud-dist">0 m</span>
+            <span class="sub" id="hud-dust">✨ 500</span>
+          </div>
+        </div>
+        <button id="btn-mode-toggle" class="mode-toggle manual">🎮 手動</button>
+        <button id="btn-open-settings" class="icon-btn" title="設定・診断">⚙️</button>
+      </div>
+      <div class="status-strip">
+        <span class="gps-badge"><span class="dot" id="gps-dot"></span><span id="gps-status-label">手動モード</span></span>
+        <span class="gps-badge" id="gps-acc-label">精度: --</span>
+        <span class="gps-badge" id="spot-src-label">スポット: 手続き生成</span>
+      </div>
+      <div id="speed-warning">⚠️ 移動が速すぎます。運転中の操作はお控えください</div>
+    </div>
+
+    <div class="hud-right-tools">
+      <button class="tool-pill active" id="btn-follow">📍 追従ON</button>
+      <button class="tool-pill" id="btn-tap-move">👆 タップ移動</button>
+      <button class="tool-pill" id="btn-auto-walk">🚶 自動さんぽ</button>
+      <button class="tool-pill" id="btn-overpass">🏛️ 実在POI</button>
+    </div>
+
+    <div id="joystick-zone"><div id="joystick-knob"></div></div>
+
+    <div class="hud-bottom-center">
+      <button class="pokeball-menu-btn" id="btn-main-menu" title="メニュー">
+        <span class="menu-badge" id="menu-badge"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- トースト -->
+  <div id="toast"></div>
+
+  <!-- 捕獲画面 -->
+  <div id="catch-screen">
+    <div class="catch-header">
+      <button class="catch-flee-btn" id="btn-catch-flee">← にげる</button>
+      <div class="catch-info-card">
+        <div class="catch-info-cp" id="catch-cp">CP 120</div>
+        <div class="catch-info-name" id="catch-name">ハッパッチ</div>
+        <div class="catch-info-type" id="catch-type">くさ</div>
+      </div>
+    </div>
+    <div class="catch-stage" id="catch-stage">
+      <div id="active-berry-pill">🍇 きのみ使用中</div>
+      <div id="throw-feedback">Great!</div>
+      <div id="catch-target-wrap">
+        <div class="ring-outer"></div>
+        <div id="catch-ring-inner"></div>
+        <div id="catch-critter-svg"></div>
+      </div>
+      <div id="ball-entity"></div>
+    </div>
+    <div class="catch-controls">
+      <div class="catch-quick-row">
+        <button class="btn-quick-throw" id="btn-quick-throw">🎯 ワンタップで投げる</button>
+      </div>
+      <div class="catch-item-bar">
+        <button class="c-item-btn selected" data-ball="normal"><span>🔴</span><span>ボール</span><span class="cnt" id="cnt-normal">30</span></button>
+        <button class="c-item-btn" data-ball="super"><span>🔵</span><span>スーパー</span><span class="cnt" id="cnt-super">10</span></button>
+        <button class="c-item-btn" data-ball="hyper"><span>🟡</span><span>ハイパー</span><span class="cnt" id="cnt-hyper">5</span></button>
+        <button class="c-item-btn" id="btn-berry-zuri"><span>🍇</span><span>ズリのみ</span><span class="cnt" id="cnt-zuri">10</span></button>
+        <button class="c-item-btn" id="btn-berry-pinap"><span>🍍</span><span>パイル</span><span class="cnt" id="cnt-pinap">5</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 捕獲結果モーダル -->
+  <div class="modal-backdrop" id="result-modal">
+    <div class="modal-sheet" style="max-width:340px;text-align:center;">
+      <div class="modal-head">
+        <h3 id="res-head">つかまえた！</h3>
+        <button class="modal-close" id="btn-res-close">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="res-svg" style="width:110px;height:110px;margin:0 auto;"></div>
+        <div id="res-name" style="font-size:18px;font-weight:900;margin-top:4px;"></div>
+        <div id="res-detail" style="background:#f1f5f9;border-radius:14px;padding:10px;margin:10px 0 14px;font-size:12.5px;font-weight:800;line-height:1.6;"></div>
+        <button class="btn-primary" id="btn-res-ok" style="width:100%;">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- スポット回転モーダル -->
+  <div class="modal-backdrop" id="spot-modal">
+    <div class="modal-sheet" style="max-width:350px;text-align:center;">
+      <div class="modal-head">
+        <h3 id="spot-modal-title">クリッタースポット</h3>
+        <button class="modal-close" id="btn-spot-close">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="spot-modal-dist" style="font-size:12px;font-weight:800;color:#0284c7;"></div>
+        <div id="spot-disc">🏛️</div>
+        <div id="spot-modal-msg" style="min-height:24px;font-size:13px;font-weight:800;color:#059669;margin-bottom:8px;">ディスクをスワイプ、または「まわす」ボタン！</div>
+        <button class="btn-primary" id="btn-spot-spin" style="width:100%;">まわす！</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- メインメニューモーダル -->
+  <div class="modal-backdrop" id="menu-modal">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="menu-title">メニュー</h3>
+        <button class="modal-close" id="btn-menu-close">×</button>
+      </div>
+      <div class="modal-tabs" id="menu-tabs">
+        <button class="m-tab active" data-tab="box">ボックス</button>
+        <button class="m-tab" data-tab="dex">ずかん</button>
+        <button class="m-tab" data-tab="bag">バッグ</button>
+        <button class="m-tab" data-tab="research">リサーチ</button>
+        <button class="m-tab" data-tab="settings">せってい</button>
+      </div>
+      <div class="modal-body" id="menu-body"></div>
+    </div>
+  </div>
+
+  <!-- クリッター詳細モーダル -->
+  <div class="modal-backdrop" id="detail-modal">
+    <div class="modal-sheet" style="max-width:360px;text-align:center;">
+      <div class="modal-head">
+        <h3 id="det-title">詳細</h3>
+        <button class="modal-close" id="btn-det-close">×</button>
+      </div>
+      <div class="modal-body" id="det-body"></div>
+    </div>
+  </div>
+
+  <!-- タマゴ孵化モーダル -->
+  <div class="modal-backdrop" id="hatch-modal">
+    <div class="modal-sheet" style="max-width:340px;text-align:center;">
+      <div class="modal-head">
+        <h3>🥚 タマゴがかえった！</h3>
+        <button class="modal-close" id="btn-hatch-close">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="hatch-svg" style="width:120px;height:120px;margin:0 auto;"></div>
+        <div id="hatch-name" style="font-size:19px;font-weight:900;margin-top:6px;"></div>
+        <div id="hatch-desc" style="font-size:12.5px;color:#475569;margin:8px 0 14px;"></div>
+        <button class="btn-primary" id="btn-hatch-ok" style="width:100%;">やったね！</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+   * 0. 定数・Leaflet動的ロード（unpkg + jsDelivrフォールバック）
+   * ======================================================= */
+  const DEFAULT_POS = { lat: 35.7214, lng: 140.1235 }; // 千葉県八千代市周辺
+  const TEST_LOCATIONS = [
+    { id: 'yachiyo', name: '千葉県八千代市周辺', lat: 35.7214, lng: 140.1235 },
+    { id: 'tokyo',   name: '東京駅周辺',         lat: 35.6812, lng: 139.7671 },
+    { id: 'asakusa', name: '浅草・雷門周辺',     lat: 35.7118, lng: 139.7967 },
+    { id: 'shibuya', name: '渋谷駅周辺',         lat: 35.6580, lng: 139.7016 }
+  ];
+  const RANGE_METERS = 60;
+  const SPOT_COOLDOWN_MS = 5 * 60 * 1000;
+  const SAVE_KEY = 'map_critter_go_save_v1';
+
+  function loadLeaflet() {
+    return new Promise((resolve, reject) => {
+      if (window.L) { resolve(true); return; }
+      const cssEl = document.getElementById('leaflet-css');
+      const loadScript = (src, onFail) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.crossOrigin = '';
+        s.onload = () => resolve(true);
+        s.onerror = onFail;
+        document.head.appendChild(s);
+      };
+      loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', () => {
+        if (cssEl) cssEl.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+        loadScript('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', () => {
+          reject(new Error('Leaflet.jsの読み込みに失敗しました。ネット接続を確認してください。'));
+        });
+      });
+    });
+  }
+
+  /* =========================================================
+   * 1. Web Audio API 効果音エンジン
+   * ======================================================= */
+  const Sound = {
+    ctx: null,
+    enabled: true,
+    unlock() {
+      try {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      } catch (e) {}
+    },
+    tone(freq, dur, type = 'sine', vol = 0.1, slideTo = null, delay = 0) {
+      if (!this.enabled || !this.ctx) return;
+      try {
+        const t = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        if (slideTo !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + dur);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + dur + 0.02);
+      } catch (e) {}
+    },
+    tap() { this.tone(680, 0.055, 'triangle', 0.07, 920); },
+    encounter() { this.tone(392, 0.09, 'sine', 0.09, 659); this.tone(659, 0.16, 'triangle', 0.09, 988, 0.07); },
+    spotSpin() {
+      this.tone(320, 0.18, 'sine', 0.08, 1080);
+      [784, 988, 1175, 1568].forEach((n, i) => this.tone(n, 0.14, 'triangle', 0.09, null, 0.12 + i * 0.06));
+    },
+    ballThrow() { this.tone(280, 0.16, 'triangle', 0.1, 760); },
+    curve() { this.tone(880, 0.06, 'sine', 0.07, 1320); this.tone(1320, 0.07, 'sine', 0.07, 1760, 0.05); },
+    shake() { this.tone(210, 0.09, 'sine', 0.11, 140); },
+    escape() { this.tone(420, 0.12, 'sawtooth', 0.07, 210); this.tone(260, 0.16, 'sawtooth', 0.06, 110, 0.08); },
+    catchOk() { [523, 659, 784, 1046, 1318].forEach((n, i) => this.tone(n, 0.18, 'triangle', 0.12, null, i * 0.08)); },
+    shiny() { [1046, 1318, 1568, 2093].forEach((n, i) => this.tone(n, 0.22, 'sine', 0.09, null, i * 0.06)); },
+    levelUp() { [523, 659, 784, 988, 1046, 1318, 1568].forEach((n, i) => this.tone(n, 0.2, 'triangle', 0.12, null, i * 0.075)); },
+    hatch() { [392, 523, 659, 784, 1046, 1318].forEach((n, i) => this.tone(n, 0.22, 'sine', 0.12, null, i * 0.09)); },
+    evolve() { [440, 554, 659, 880, 1108, 1318].forEach((n, i) => this.tone(n, 0.2, 'triangle', 0.12, null, i * 0.08)); }
+  };
+
+  /* =========================================================
+   * 2. オリジナルクリッター24種 + SVG描画関数
+   * ======================================================= */
+  const TYPE_COLORS = {
+    'くさ': '#22c55e', 'ほのお': '#f97316', 'みず': '#3b82f6', 'でんき': '#eab308',
+    'ひこう': '#38bdf8', 'エスパー': '#ec4899', 'ゴースト': '#8b5cf6', 'いわ': '#78716c',
+    'フェアリー': '#f472b6', 'ドラゴン': '#6366f1'
+  };
+
+  const CRITTERS = [
+    // 3段階進化×4系統 = 12体
+    { id:1,  name:'ハッパッチ',   type:'くさ',     shape:'bunny',    rarity:1, baseCp:220, catchRate:0.72, c:['#4ade80','#15803d'], s:['#fde047','#b45309'], evolveTo:2,  candy:12, desc:'頭の葉っぱで光合成する元気なうさぎ。' },
+    { id:2,  name:'モリビョーン', type:'くさ',     shape:'bunny',    rarity:2, baseCp:460, catchRate:0.48, c:['#22c55e','#14532d'], s:['#fbbf24','#92400e'], evolveTo:3,  candy:25, desc:'跳ねるたびにいい香りの花びらが舞う。' },
+    { id:3,  name:'シンリンオウ', type:'くさ',     shape:'beast',    rarity:3, baseCp:840, catchRate:0.28, c:['#15803d','#052e16'], s:['#f59e0b','#78350f'], evolveTo:null, candy:0, desc:'森を静かに見守る気高き草の王者。' },
+
+    { id:4,  name:'ヒノコグマ',   type:'ほのお',   shape:'bear',     rarity:1, baseCp:240, catchRate:0.70, c:['#fb923c','#c2410c'], s:['#38bdf8','#0369a1'], evolveTo:5,  candy:12, desc:'しっぽの炎は気分で大きさが変わる。' },
+    { id:5,  name:'メラメラグマ', type:'ほのお',   shape:'bear',     rarity:2, baseCp:490, catchRate:0.45, c:['#f97316','#9a3412'], s:['#0ea5e9','#0c4a6e'], evolveTo:6,  candy:25, desc:'あたたかい体で仲間を寒さから守る。' },
+    { id:6,  name:'カエンオウ',   type:'ほのお',   shape:'lion',     rarity:3, baseCp:880, catchRate:0.26, c:['#ef4444','#7f1d1d'], s:['#22d3ee','#155e75'], evolveTo:null, candy:0, desc:'黄金の炎のたてがみを持つ百獣の王。' },
+
+    { id:7,  name:'アワッコ',     type:'みず',     shape:'otter',    rarity:1, baseCp:230, catchRate:0.72, c:['#60a5fa','#1d4ed8'], s:['#f472b6','#be185d'], evolveTo:8,  candy:12, desc:'ぷくぷくの泡で川をスイスイ泳ぐ。' },
+    { id:8,  name:'ナミノリコ',   type:'みず',     shape:'otter',    rarity:2, baseCp:470, catchRate:0.46, c:['#3b82f6','#1e3a8a'], s:['#ec4899','#831843'], evolveTo:9,  candy:25, desc:'どんな波も上手に乗りこなす水辺の達人。' },
+    { id:9,  name:'ウミドラ',     type:'みず',     shape:'dragon',   rarity:3, baseCp:860, catchRate:0.27, c:['#0284c7','#0c4a6e'], s:['#c084fc','#6b21a8'], evolveTo:null, candy:0, desc:'虹色の水しぶきを上げて飛ぶ水の竜。' },
+
+    { id:10, name:'チビリュウ',   type:'ドラゴン', shape:'dragon',   rarity:2, baseCp:310, catchRate:0.52, c:['#818cf8','#3730a3'], s:['#34d399','#065f46'], evolveTo:11, candy:15, desc:'小さな翼で空を夢見る竜の子ども。' },
+    { id:11, name:'ソラリュウ',   type:'ドラゴン', shape:'dragon',   rarity:2, baseCp:560, catchRate:0.38, c:['#6366f1','#312e81'], s:['#10b981','#064e3b'], evolveTo:12, candy:30, desc:'雲の間を風のようにすべり抜ける。' },
+    { id:12, name:'テンクウリュウ', type:'ドラゴン', shape:'phoenix', rarity:4, baseCp:1120, catchRate:0.18, c:['#4f46e5','#1e1b4b'], s:['#f59e0b','#78350f'], evolveTo:null, candy:0, desc:'天空を統べる伝説級のドラゴン。' },
+
+    // 2段階進化×6系統 = 12体
+    { id:13, name:'ビリピコ',     type:'でんき',   shape:'squirrel', rarity:1, baseCp:250, catchRate:0.68, c:['#facc15','#a16207'], s:['#fb923c','#9a3412'], evolveTo:14, candy:15, desc:'ほっぺに静電気をためて跳ね回るリス。' },
+    { id:14, name:'ライオボルト', type:'でんき',   shape:'lion',     rarity:3, baseCp:720, catchRate:0.34, c:['#eab308','#713f12'], s:['#4ade80','#14532d'], evolveTo:null, candy:0, desc:'雷鳴とともに駆ける疾風の雷獣。' },
+
+    { id:15, name:'ピヨピヨウ',   type:'ひこう',   shape:'bird',     rarity:1, baseCp:200, catchRate:0.78, c:['#7dd3fc','#0284c7'], s:['#86efac','#15803d'], evolveTo:16, candy:12, desc:'朝の空できれいな声でさえずる小鳥。' },
+    { id:16, name:'ソラハヤテ',   type:'ひこう',   shape:'bird',     rarity:2, baseCp:600, catchRate:0.42, c:['#0284c7','#0c4a6e'], s:['#f59e0b','#78350f'], evolveTo:null, candy:0, desc:'街全体を上空から見守るスピード鳥。' },
+
+    { id:17, name:'ホシネコ',     type:'エスパー', shape:'cat',      rarity:2, baseCp:290, catchRate:0.58, c:['#f472b6','#be185d'], s:['#38bdf8','#0369a1'], evolveTo:18, candy:15, desc:'しっぽの先に小さな星が光る猫。' },
+    { id:18, name:'ギンガネコ',   type:'エスパー', shape:'cat',      rarity:3, baseCp:740, catchRate:0.32, c:['#c084fc','#581c87'], s:['#fde047','#a16207'], evolveTo:null, candy:0, desc:'瞳に満天の星を宿す宇宙の猫。' },
+
+    { id:19, name:'ランタマ',     type:'ゴースト', shape:'ghost',    rarity:2, baseCp:280, catchRate:0.58, c:['#a78bfa','#5b21b6'], s:['#6ee7b7','#047857'], evolveTo:20, candy:15, desc:'夜道にふんわり光る提灯オバケ。' },
+    { id:20, name:'カゲロウ',     type:'ゴースト', shape:'ghost',    rarity:3, baseCp:710, catchRate:0.33, c:['#6366f1','#312e81'], s:['#f472b6','#9d174d'], evolveTo:null, candy:0, desc:'静かな夜空に溶け込む影の精霊。' },
+
+    { id:21, name:'イワッコ',     type:'いわ',     shape:'rock',     rarity:1, baseCp:260, catchRate:0.65, c:['#a8a29e','#57534e'], s:['#67e8f9','#0891b2'], evolveTo:22, candy:15, desc:'お散歩道で転がるのが好きな小岩。' },
+    { id:22, name:'ダイヤゴレム', type:'いわ',     shape:'rock',     rarity:3, baseCp:760, catchRate:0.30, c:['#78716c','#292524'], s:['#38bdf8','#075985'], evolveTo:null, candy:0, desc:'胸に輝く結晶を秘めた頼もしい巨人。' },
+
+    { id:23, name:'モフリン',     type:'フェアリー', shape:'fairy',  rarity:1, baseCp:240, catchRate:0.70, c:['#fda4af','#e11d48'], s:['#a5f3fc','#0e7490'], evolveTo:24, candy:15, desc:'ふわふわの羽で笑顔を運ぶ妖精。' },
+    { id:24, name:'ルミナフェア', type:'フェアリー', shape:'phoenix', rarity:3, baseCp:790, catchRate:0.28, c:['#f472b6','#9d174d'], s:['#fde047','#b45309'], evolveTo:null, candy:0, desc:'光の粉を振りまいて空を舞う大妖精。' }
+  ];
+
+  const getSpec = id => CRITTERS.find(c => c.id === id) || CRITTERS[0];
+
+  function drawCritterSVG(id, isShiny = false) {
+    const sp = getSpec(id);
+    const [c1, c2] = isShiny ? sp.s : sp.c;
+    const gid = `g_${sp.id}_${isShiny ? 's' : 'n'}_${Math.floor(Math.random() * 99999)}`;
+    let extras = '';
+    if (sp.shape === 'bunny') {
+      extras = `<ellipse cx="36" cy="24" rx="8" ry="20" transform="rotate(-14 36 24)" fill="url(#${gid})" stroke="#0f172a" stroke-width="2.5"/>
+                <ellipse cx="64" cy="24" rx="8" ry="20" transform="rotate(14 64 24)" fill="url(#${gid})" stroke="#0f172a" stroke-width="2.5"/>`;
+    } else if (sp.shape === 'cat' || sp.shape === 'squirrel' || sp.shape === 'bear' || sp.shape === 'lion') {
+      extras = `<circle cx="30" cy="30" r="11" fill="url(#${gid})" stroke="#0f172a" stroke-width="2.5"/>
+                <circle cx="70" cy="30" r="11" fill="url(#${gid})" stroke="#0f172a" stroke-width="2.5"/>`;
+    } else if (sp.shape === 'bird' || sp.shape === 'fairy' || sp.shape === 'phoenix') {
+      extras = `<ellipse cx="19" cy="54" rx="16" ry="9" transform="rotate(-18 19 54)" fill="url(#${gid})" stroke="#0f172a" stroke-width="2.5"/>
+                <ellipse cx="81" cy="54" rx="16" ry="9" transform="rotate(18 81 54)" fill="url(#${gid})" stroke="#0f172a" stroke-width="2.5"/>`;
+    } else if (sp.shape === 'dragon') {
+      extras = `<polygon points="28,36 18,12 44,28" fill="#fef08a" stroke="#0f172a" stroke-width="2.5"/>
+                <polygon points="72,36 82,12 56,28" fill="#fef08a" stroke="#0f172a" stroke-width="2.5"/>`;
+    } else if (sp.shape === 'otter') {
+      extras = `<circle cx="24" cy="36" r="7" fill="#fff" opacity="0.85"/><circle cx="76" cy="34" r="6" fill="#fff" opacity="0.85"/>`;
+    }
+
+    const body = sp.shape === 'ghost'
+      ? `<path d="M22,56 A28,28 0 1,1 78,56 L78,80 L65,71 L50,82 L35,71 L22,80 Z" fill="url(#${gid})" stroke="#0f172a" stroke-width="3"/>`
+      : sp.shape === 'rock'
+        ? `<polygon points="50,18 80,34 84,68 62,84 36,84 16,66 22,34" fill="url(#${gid})" stroke="#0f172a" stroke-width="3"/>`
+        : `<circle cx="50" cy="54" r="30" fill="url(#${gid})" stroke="#0f172a" stroke-width="3"/>`;
+
+    const shinyMark = isShiny
+      ? `<text x="72" y="24" font-size="18" fill="#fde047" stroke="#b45309" stroke-width="0.6">✦</text>` : '';
+
+    return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="${gid}" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="${c1}"/>
+          <stop offset="100%" stop-color="${c2}"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="50" cy="87" rx="22" ry="6" fill="rgba(15,23,42,0.2)"/>
+      ${extras}
+      ${body}
+      <ellipse cx="38" cy="40" rx="9" ry="5" transform="rotate(-25 38 40)" fill="rgba(255,255,255,0.34)"/>
+      <circle cx="38" cy="52" r="5" fill="#0f172a"/>
+      <circle cx="62" cy="52" r="5" fill="#0f172a"/>
+      <circle cx="36.5" cy="50" r="1.8" fill="#fff"/>
+      <circle cx="60.5" cy="50" r="1.8" fill="#fff"/>
+      <ellipse cx="30" cy="60" rx="5" ry="2.8" fill="rgba(244,114,182,0.5)"/>
+      <ellipse cx="70" cy="60" rx="5" ry="2.8" fill="rgba(244,114,182,0.5)"/>
+      <path d="M44,61 Q50,67 56,61" fill="none" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round"/>
+      ${shinyMark}
+    </svg>`;
+  }
+
+  /* =========================================================
+   * 3. セーブデータ・ユーティリティ
+   * ======================================================= */
+  function defaultSave() {
+    return {
+      lv: 1, xp: 0, dust: 500, walkM: 0, caught: 0, spins: 0, greatThrows: 0,
+      lastPos: { lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng },
+      balls: { normal: 30, super: 10, hyper: 5 },
+      berries: { zuri: 10, pinap: 5 },
+      candies: {}, dex: {}, box: [],
+      spotCooldowns: {},
+      eggs: [
+        { id: 'egg1', label: '1km おさんぽタマゴ', goalM: 1000, progM: 0 },
+        { id: 'egg2', label: '2km ふしぎタマゴ',   goalM: 2000, progM: 0 },
+        { id: 'egg5', label: '5km レアタマゴ',     goalM: 5000, progM: 0 }
+      ],
+      tasks: [
+        { id: 't_catch', title: 'クリッターを3匹捕まえる', target: 3, prog: 0, claimed: false, reward: { dust: 300, xp: 200, ballSuper: 4 } },
+        { id: 't_spot',  title: 'スポットを2回まわす',     target: 2, prog: 0, claimed: false, reward: { dust: 200, xp: 150, pinap: 3 } },
+        { id: 't_walk',  title: '200m あるく',             target: 200, prog: 0, claimed: false, reward: { dust: 400, xp: 250, ballHyper: 3 } },
+        { id: 't_great', title: 'グレート以上を1回決める', target: 1, prog: 0, claimed: false, reward: { dust: 250, xp: 200, zuri: 3 } }
+      ],
+      settings: { theme: 'pastel', sound: true, speedMult: 1 }
+    };
+  }
+
+  let save = defaultSave();
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      save = Object.assign(defaultSave(), p);
+      save.settings = Object.assign(defaultSave().settings, p.settings || {});
+      save.balls = Object.assign(defaultSave().balls, p.balls || {});
+      save.berries = Object.assign(defaultSave().berries, p.berries || {});
+      save.lastPos = p.lastPos || { lat: DEFAULT_POS.lat, lng: DEFAULT_POS.lng };
+    }
+  } catch (e) {}
+  Sound.enabled = save.settings.sound;
+
+  function persist() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+  }
+
+  function haversineM(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function seededRand(seed) {
+    let x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+  }
+
+  let toastTimer = null;
+  function toast(msg, ms = 2600) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /* =========================================================
+   * 4. ゲーム状態・マップ管理
+   * ======================================================= */
+  let map = null;
+  let trainerMarker = null;
+  let rangeCircle = null;
+  let accCircle = null;
+  let mapReady = false;
+  let gameStarted = false;
+
+  const state = {
+    mode: 'manual', // 'gps' | 'manual'
+    pos: { lat: save.lastPos.lat, lng: save.lastPos.lng },
+    heading: 0,
+    followCamera: true,
+    tapMoveMode: false,
+    autoWalk: false,
+    walkTarget: null,
+    autoWalkIdx: 0,
+    gpsWatchId: null,
+    gpsLastTime: 0,
+    gpsAcc: null,
+    gpsSpeedKmh: 0,
+    gpsErrCode: null,
+    gpsDiagMsg: '未開始',
+    wakeLock: null,
+    spots: [],
+    spotMarkers: new Map(),
+    spotSource: '手続き生成',
+    wilds: [],
+    wildMarkers: new Map(),
+    spawnTimer: 0,
+    activeSpot: null,
+    activeWild: null
+  };
+
+  function applyTheme(theme) {
+    save.settings.theme = theme;
+    document.body.classList.remove('theme-osm', 'theme-pastel', 'theme-night');
+    document.body.classList.add('theme-' + theme);
+    persist();
+  }
+
+  function initMap() {
+    if (mapReady || !window.L) return;
+    map = L.map('map', {
+      center: [state.pos.lat, state.pos.lng],
+      zoom: 17,
+      minZoom: 14,
+      maxZoom: 19,
+      zoomControl: false
+    });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    rangeCircle = L.circle([state.pos.lat, state.pos.lng], {
+      radius: RANGE_METERS,
+      color: '#10b981',
+      weight: 2,
+      opacity: 0.75,
+      fillColor: '#34d399',
+      fillOpacity: 0.14,
+      interactive: false
+    }).addTo(map);
+
+    accCircle = L.circle([state.pos.lat, state.pos.lng], {
+      radius: 0,
+      color: '#0ea5e9',
+      weight: 1.5,
+      fillColor: '#38bdf8',
+      fillOpacity: 0.12,
+      interactive: false
+    }).addTo(map);
+
+    const icon = L.divIcon({
+      className: '',
+      iconSize: [56, 56],
+      iconAnchor: [28, 28],
+      html: `<div class="trainer-wrap">
+        <div class="trainer-pulse"></div>
+        <div class="trainer-cone" id="trainer-cone"></div>
+        <div class="trainer-avatar">🧢</div>
+      </div>`
+    });
+    trainerMarker = L.marker([state.pos.lat, state.pos.lng], { icon, zIndexOffset: 1000 }).addTo(map);
+
+    map.on('dragstart', () => {
+      if (state.followCamera) {
+        state.followCamera = false;
+        updateFollowBtn();
+      }
+    });
+
+    map.on('click', e => {
+      Sound.unlock();
+      if (state.mode === 'manual' && state.tapMoveMode) {
+        state.walkTarget = { lat: e.latlng.lat, lng: e.latlng.lng };
+        state.autoWalk = false;
+        updateToolBtns();
+        toast('🚶 タップした地点へ歩いています');
+      }
+    });
+
+    mapReady = true;
+    generateProceduralSpots(state.pos.lat, state.pos.lng);
+    spawnWildsAround(6);
+  }
+
+  function updateTrainerVisual() {
+    if (!mapReady) return;
+    const ll = [state.pos.lat, state.pos.lng];
+    trainerMarker.setLatLng(ll);
+    rangeCircle.setLatLng(ll);
+    const cone = document.getElementById('trainer-cone');
+    if (cone) cone.style.transform = `translateX(-50%) rotate(${state.heading}deg)`;
+    if (state.followCamera) map.panTo(ll, { animate: false });
+    save.lastPos = { lat: state.pos.lat, lng: state.pos.lng };
+    refreshMarkerRanges();
+  }
+
+  function addDistance(meters) {
+    if (meters <= 0 || isNaN(meters)) return;
+    save.walkM += meters;
+    const tw = save.tasks.find(t => t.id === 't_walk' && !t.claimed);
+    if (tw) tw.prog = Math.min(tw.target, Math.floor(tw.prog + meters));
+
+    save.eggs.forEach(egg => {
+      egg.progM += meters;
+      if (egg.progM >= egg.goalM) {
+        egg.progM -= egg.goalM;
+        hatchEgg(egg);
+      }
+    });
+    updateHud();
+    persist();
+  }
+
+  function hatchEgg(egg) {
+    const pool = egg.goalM >= 5000 ? CRITTERS.filter(c => c.rarity >= 3)
+      : egg.goalM >= 2000 ? CRITTERS.filter(c => c.rarity >= 2) : CRITTERS;
+    const spec = pool[Math.floor(Math.random() * pool.length)] || CRITTERS[0];
+    const isShiny = Math.random() < 0.08;
+    const cp = Math.round(spec.baseCp * (0.9 + Math.random() * 0.35));
+    const mon = { uid: 'm_' + Date.now() + Math.random().toString(36).slice(2), specId: spec.id, cp, isShiny, fav: false, caughtAt: Date.now() };
+    save.box.push(mon);
+    save.dex[spec.id] = save.dex[spec.id] || { count: 0, maxCp: 0, shiny: false };
+    save.dex[spec.id].count++;
+    save.dex[spec.id].maxCp = Math.max(save.dex[spec.id].maxCp, cp);
+    if (isShiny) save.dex[spec.id].shiny = true;
+    save.candies[spec.id] = (save.candies[spec.id] || 0) + 12;
+    addXp(300);
+    Sound.hatch();
+    document.getElementById('hatch-svg').innerHTML = drawCritterSVG(spec.id, isShiny);
+    document.getElementById('hatch-name').textContent = `${isShiny ? '✨ ' : ''}${spec.name} (CP ${cp})`;
+    document.getElementById('hatch-desc').textContent = `${egg.label}から誕生！アメ+12・XP+300`;
+    document.getElementById('hatch-modal').classList.add('active');
+    persist();
+  }
+
+  function xpForNext(lv) { return lv * 350; }
+  function addXp(amt) {
+    save.xp += amt;
+    while (save.xp >= xpForNext(save.lv)) {
+      save.xp -= xpForNext(save.lv);
+      save.lv++;
+      save.balls.normal += 10;
+      save.balls.super += 5;
+      save.balls.hyper += 2;
+      save.dust += 400;
+      Sound.levelUp();
+      toast(`🎉 トレーナーLv.${save.lv}にアップ！ボール＆すな獲得！`, 3400);
+    }
+    updateHud();
+    persist();
+  }
+
+  function updateHud() {
+    document.getElementById('hud-lv').textContent = `Lv${save.lv}`;
+    document.getElementById('hud-dist').textContent = save.walkM >= 1000
+      ? `${(save.walkM / 1000).toFixed(2)} km` : `${Math.floor(save.walkM)} m`;
+    document.getElementById('hud-dust').textContent = `✨ ${save.dust}`;
+    const pill = document.getElementById('btn-mode-toggle');
+    if (state.mode === 'gps') {
+      pill.textContent = '📡 実GPS';
+      pill.className = 'mode-toggle gps';
+    } else {
+      pill.textContent = '🎮 手動';
+      pill.className = 'mode-toggle manual';
+    }
+    document.getElementById('joystick-zone').classList.toggle('hidden', state.mode !== 'manual' || !gameStarted);
+    document.getElementById('gps-acc-label').textContent = state.gpsAcc !== null ? `精度: ±${Math.round(state.gpsAcc)}m` : '精度: --';
+    document.getElementById('spot-src-label').textContent = `スポット: ${state.spotSource}`;
+    const hasClaimable = save.tasks.some(t => !t.claimed && t.prog >= t.target);
+    document.getElementById('menu-badge').classList.toggle('show', hasClaimable);
+  }
+
+  function updateFollowBtn() {
+    const b = document.getElementById('btn-follow');
+    b.classList.toggle('active', state.followCamera);
+    b.textContent = state.followCamera ? '📍 追従ON' : '📍 追従OFF';
+  }
+  function updateToolBtns() {
+    const tm = document.getElementById('btn-tap-move');
+    tm.classList.toggle('active', state.tapMoveMode);
+    const aw = document.getElementById('btn-auto-walk');
+    aw.classList.toggle('walk-active', state.autoWalk);
+    aw.textContent = state.autoWalk ? '⏹ 停止' : '🚶 自動さんぽ';
+  }
+
+  /* =========================================================
+   * 5. 実GPSモード & Wake Lock
+   * ======================================================= */
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+        state.wakeLock = await navigator.wakeLock.request('screen');
+      }
+    } catch (e) {}
+  }
+  function releaseWakeLock() {
+    try { if (state.wakeLock) { state.wakeLock.release(); state.wakeLock = null; } } catch (e) {}
+  }
+
+  function setGpsBadge(cls, text) {
+    document.getElementById('gps-dot').className = 'dot ' + cls;
+    document.getElementById('gps-status-label').textContent = text;
+  }
+
+  function stopGps() {
+    if (state.gpsWatchId !== null) {
+      try { navigator.geolocation.clearWatch(state.gpsWatchId); } catch (e) {}
+      state.gpsWatchId = null;
+    }
+    releaseWakeLock();
+    document.getElementById('speed-warning').classList.remove('show');
+  }
+
+  function startRealGps(isUserClick = true) {
+    stopGps();
+    const isHttps = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (!isHttps) {
+      state.mode = 'manual';
+      state.gpsDiagMsg = '非HTTPS環境のためGPS不可（HTTPSまたはlocalhostが必要）';
+      setGpsBadge('err', '非HTTPS→手動');
+      if (isUserClick) toast('⚠️ 非HTTPS環境ではGPSが使えません。手動モードで開始します', 3600);
+      updateHud();
+      return;
+    }
+    if (!navigator.geolocation) {
+      state.mode = 'manual';
+      state.gpsDiagMsg = 'Geolocation API非対応ブラウザ';
+      setGpsBadge('err', '非対応→手動');
+      if (isUserClick) toast('⚠️ お使いのブラウザはGPS非対応です。手動モードへ切り替えます', 3500);
+      updateHud();
+      return;
+    }
+
+    state.mode = 'gps';
+    state.autoWalk = false;
+    state.walkTarget = null;
+    state.gpsDiagMsg = 'GPS測位中…';
+    setGpsBadge('warn', 'GPS取得中…');
+    requestWakeLock();
+    updateHud();
+    updateToolBtns();
+
+    try {
+      state.gpsWatchId = navigator.geolocation.watchPosition(
+        pos => {
+          const { latitude, longitude, accuracy, heading } = pos.coords;
+          const now = pos.timestamp || Date.now();
+          state.gpsAcc = accuracy || 10;
+          state.gpsErrCode = null;
+          state.gpsDiagMsg = `測位成功 (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
+          setGpsBadge('ok', '実GPS追従中');
+
+          if (accCircle) {
+            accCircle.setLatLng([latitude, longitude]);
+            accCircle.setRadius(Math.min(180, Math.max(0, state.gpsAcc)));
+          }
+
+          if (state.gpsLastTime > 0) {
+            const dist = haversineM(state.pos.lat, state.pos.lng, latitude, longitude);
+            const dt = Math.max(0.5, (now - state.gpsLastTime) / 1000);
+            const speedMs = dist / dt;
+            state.gpsSpeedKmh = speedMs * 3.6;
+            document.getElementById('speed-warning').classList.toggle('show', state.gpsSpeedKmh > 25);
+
+            // 異常ワープ除外（35m/s超）とジッター抑制（1.5m未満・精度120m超）
+            if (speedMs > 35 || state.gpsAcc > 120) {
+              updateHud();
+              return;
+            }
+            if (dist >= 1.5) addDistance(dist);
+          } else {
+            // 初回測位
+            state.pos.lat = latitude;
+            state.pos.lng = longitude;
+            generateProceduralSpots(latitude, longitude);
+            spawnWildsAround(6);
+            if (mapReady) map.setView([latitude, longitude], 17);
+          }
+
+          state.pos.lat = latitude;
+          state.pos.lng = longitude;
+          if (heading !== null && !isNaN(heading)) state.heading = heading;
+          state.gpsLastTime = now;
+          updateTrainerVisual();
+          updateHud();
+        },
+        err => {
+          state.gpsErrCode = err.code;
+          const msgs = {
+            1: '位置情報の許可が拒否されました（またはiframe制限）。手動モードへ切り替えます',
+            2: '現在地を取得できませんでした（屋内・地下等）。手動モードへ切り替えます',
+            3: 'GPS取得がタイムアウトしました。手動モードへ切り替えます'
+          };
+          const m = msgs[err.code] || 'GPSエラーが発生しました。手動モードへ切り替えます';
+          state.gpsDiagMsg = `エラー(${err.code}): ${m}`;
+          state.mode = 'manual';
+          stopGps();
+          setGpsBadge('err', 'GPS失敗→手動');
+          toast(`⚠️ ${m}`, 3800);
+          updateHud();
+        },
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
+      );
+    } catch (e) {
+      state.mode = 'manual';
+      setGpsBadge('err', 'GPS例外→手動');
+      updateHud();
+    }
+  }
+
+  function switchToManual() {
+    stopGps();
+    state.mode = 'manual';
+    if (accCircle) accCircle.setRadius(0);
+    setGpsBadge('sim', '手動テスト中');
+    updateHud();
+  }
+
+  /* =========================================================
+   * 6. スポット生成（決定論的シード＋Overpass API実在POI）
+   * ======================================================= */
+  const SPOT_NAMES = ['ひだまり公園', '街角ポケット広場', 'さくら並木', '駅前アーチ', '憩いのベンチ', '小道のお地蔵様', '緑のモニュメント', '展望デッキ'];
+  const SPOT_ICONS = ['🌳', '⛲', '🌸', '🏛️', '☕', '⛩️', '🗽', '🗼'];
+
+  function generateProceduralSpots(centerLat, centerLng) {
+    if (!mapReady) return;
+    const gridLat = 0.0011; // 約122m
+    const gridLng = 0.00135; // 約122m (緯度35度付近)
+    const gLat0 = Math.floor(centerLat / gridLat);
+    const gLng0 = Math.floor(centerLng / gridLng);
+    const newSpots = [];
+
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const glat = gLat0 + dy;
+        const glng = gLng0 + dx;
+        const seed = glat * 73856093 ^ glng * 19349663;
+        const r = seededRand(seed);
+        if (r < 0.42) continue; // 適度に疎に配置
+        const lat = (glat + 0.15 + seededRand(seed + 1) * 0.7) * gridLat;
+        const lng = (glng + 0.15 + seededRand(seed + 2) * 0.7) * gridLng;
+        const idx = Math.floor(seededRand(seed + 3) * SPOT_NAMES.length);
+        newSpots.push({
+          id: `p_${glat}_${glng}`,
+          name: SPOT_NAMES[idx],
+          icon: SPOT_ICONS[idx],
+          lat, lng
+        });
+      }
+    }
+    state.spots = newSpots;
+    state.spotSource = '手続き生成';
+    renderSpotMarkers();
+    updateHud();
+  }
+
+  async function fetchOverpassSpots() {
+    toast('🏛️ 実在スポット(Overpass API)を取得中…');
+    const { lat, lng } = state.pos;
+    const query = `[out:json][timeout:10];(node["leisure"="park"](around:650,${lat},${lng});node["amenity"~"library|cafe|place_of_worship"](around:650,${lat},${lng});node["railway"="station"](around:650,${lat},${lng}););out 20;`;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query), { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const els = (data.elements || []).filter(e => e.lat && e.lon && e.tags && e.tags.name);
+      if (!els.length) {
+        toast('近くに名前付きPOIが見つかりませんでした。手続きスポットを維持します');
+        return;
+      }
+      state.spots = els.slice(0, 18).map(e => ({
+        id: `osm_${e.id}`,
+        name: e.tags.name,
+        icon: e.tags.railway === 'station' ? '🚉'
+          : e.tags.leisure === 'park' ? '🌳'
+          : e.tags.amenity === 'cafe' ? '☕'
+          : e.tags.amenity === 'library' ? '📚' : '⛩️',
+        lat: e.lat,
+        lng: e.lon
+      }));
+      state.spotSource = `実在POI(${state.spots.length}件)`;
+      renderSpotMarkers();
+      updateHud();
+      toast(`✨ 実在スポットを${state.spots.length}件読み込みました！`);
+    } catch (e) {
+      toast('Overpass API取得に失敗したため、手続き生成スポットを維持します');
+    }
+  }
+
+  function renderSpotMarkers() {
+    state.spotMarkers.forEach(m => map.removeLayer(m));
+    state.spotMarkers.clear();
+    state.spots.forEach(sp => {
+      const m = L.marker([sp.lat, sp.lng], { icon: buildSpotIcon(sp) }).addTo(map);
+      m.on('click', () => onSpotClick(sp));
+      state.spotMarkers.set(sp.id, m);
+    });
+  }
+
+  function buildSpotIcon(sp) {
+    const dist = haversineM(state.pos.lat, state.pos.lng, sp.lat, sp.lng);
+    const inRange = dist <= RANGE_METERS;
+    const cdEnd = save.spotCooldowns[sp.id] || 0;
+    const cdLeft = Math.ceil((cdEnd - Date.now()) / 1000);
+    const isCd = cdLeft > 0;
+    const tag = isCd ? `<span class="spot-cd-tag">${Math.floor(cdLeft/60)}:${String(cdLeft%60).padStart(2,'0')}</span>` : '';
+    return L.divIcon({
+      className: '',
+      iconSize: [42, 48],
+      iconAnchor: [21, 44],
+      html: `<div class="spot-marker ${inRange ? 'in-range' : ''} ${isCd ? 'cooldown' : ''}">
+        ${tag}
+        <div class="spot-diamond"><span>${sp.icon}</span></div>
+        <div class="spot-stem"></div>
+      </div>`
+    });
+  }
+
+  function refreshMarkerRanges() {
+    if (!mapReady) return;
+    state.spots.forEach(sp => {
+      const m = state.spotMarkers.get(sp.id);
+      if (m) m.setIcon(buildSpotIcon(sp));
+    });
+    state.wilds.forEach(w => {
+      const m = state.wildMarkers.get(w.uid);
+      if (m) m.setIcon(buildWildIcon(w));
+    });
+  }
+
+  function onSpotClick(sp) {
+    Sound.unlock(); Sound.tap();
+    const dist = Math.round(haversineM(state.pos.lat, state.pos.lng, sp.lat, sp.lng));
+    state.activeSpot = sp;
+    const cdEnd = save.spotCooldowns[sp.id] || 0;
+    const isCd = Date.now() < cdEnd;
+    document.getElementById('spot-modal-title').textContent = sp.name;
+    document.getElementById('spot-modal-dist').textContent = dist <= RANGE_METERS
+      ? `距離：約${dist}m（範囲内OK！）` : `距離：約${dist}m（あと${dist - RANGE_METERS}m近づいてください）`;
+    const disc = document.getElementById('spot-disc');
+    disc.textContent = sp.icon;
+    disc.className = isCd ? 'cooldown' : '';
+    const btn = document.getElementById('btn-spot-spin');
+    if (dist > RANGE_METERS) {
+      document.getElementById('spot-modal-msg').textContent = state.mode === 'manual'
+        ? '範囲外です。「そこまで歩く」で近づけます！' : '範囲外です。もう少し歩いて近づきましょう！';
+      btn.textContent = state.mode === 'manual' ? '🚶 そこまで歩く' : 'とじる';
+      btn.disabled = false;
+    } else if (isCd) {
+      const sec = Math.ceil((cdEnd - Date.now()) / 1000);
+      document.getElementById('spot-modal-msg').textContent = `クールダウン中（あと ${Math.floor(sec/60)}分${sec%60}秒）`;
+      btn.textContent = 'とじる';
+      btn.disabled = false;
+    } else {
+      document.getElementById('spot-modal-msg').textContent = 'ディスクをスワイプ、または「まわす！」をタップ！';
+      btn.textContent = 'まわす！';
+      btn.disabled = false;
+    }
+    document.getElementById('spot-modal').classList.add('active');
+  }
+
+  function executeSpotSpin() {
+    const sp = state.activeSpot;
+    if (!sp) return;
+    const dist = haversineM(state.pos.lat, state.pos.lng, sp.lat, sp.lng);
+    if (dist > RANGE_METERS) {
+      document.getElementById('spot-modal').classList.remove('active');
+      if (state.mode === 'manual') {
+        state.walkTarget = { lat: sp.lat, lng: sp.lng };
+        state.autoWalk = false;
+        updateToolBtns();
+        toast(`🚶 ${sp.name} へ歩いています！`);
+      }
+      return;
+    }
+    if (Date.now() < (save.spotCooldowns[sp.id] || 0)) {
+      document.getElementById('spot-modal').classList.remove('active');
+      return;
+    }
+    const isFirst = !save.spotCooldowns[sp.id];
+    save.spotCooldowns[sp.id] = Date.now() + SPOT_COOLDOWN_MS;
+    const disc = document.getElementById('spot-disc');
+    disc.classList.remove('spinning');
+    void disc.offsetWidth;
+    disc.classList.add('spinning', 'cooldown');
+
+    const nb = 2 + Math.floor(Math.random() * 3);
+    const sb = Math.random() < 0.65 ? 1 + (Math.random() < 0.4 ? 1 : 0) : 0;
+    const hb = Math.random() < 0.25 ? 1 : 0;
+    const zu = Math.random() < 0.6 ? 1 : 0;
+    const pi = Math.random() < 0.45 ? 1 : 0;
+    save.balls.normal += nb; save.balls.super += sb; save.balls.hyper += hb;
+    save.berries.zuri += zu; save.berries.pinap += pi;
+    save.dust += 60; save.spins++;
+    const ts = save.tasks.find(t => t.id === 't_spot' && !t.claimed);
+    if (ts) ts.prog = Math.min(ts.target, ts.prog + 1);
+    const xpGain = isFirst ? 100 : 50;
+    addXp(xpGain);
+    Sound.spotSpin();
+
+    const parts = [`🔴×${nb}`];
+    if (sb) parts.push(`🔵×${sb}`);
+    if (hb) parts.push(`🟡×${hb}`);
+    if (zu) parts.push(`🍇×${zu}`);
+    if (pi) parts.push(`🍍×${pi}`);
+    document.getElementById('spot-modal-msg').textContent = `🎁 ${parts.join(' ')} / XP+${xpGain}`;
+    document.getElementById('btn-spot-spin').textContent = 'とじる';
+    refreshMarkerRanges();
+    persist();
+  }
+
+  /* =========================================================
+   * 7. 野生クリッター出現・クリック
+   * ======================================================= */
+  function buildWildIcon(w) {
+    const dist = haversineM(state.pos.lat, state.pos.lng, w.lat, w.lng);
+    const inRange = dist <= RANGE_METERS;
+    return L.divIcon({
+      className: '',
+      iconSize: [58, 58],
+      iconAnchor: [29, 29],
+      html: `<div class="critter-marker ${inRange ? 'in-range' : ''} ${w.isShiny ? 'shiny' : ''}">${drawCritterSVG(w.specId, w.isShiny)}</div>`
+    });
+  }
+
+  function spawnWildsAround(count = 1) {
+    if (!mapReady) return;
+    for (let i = 0; i < count; i++) {
+      if (state.wilds.length >= 8) break;
+      const distM = 28 + Math.random() * 140;
+      const angle = Math.random() * Math.PI * 2;
+      const dLat = (distM * Math.cos(angle)) / 111320;
+      const dLng = (distM * Math.sin(angle)) / (111320 * Math.cos(state.pos.lat * Math.PI / 180));
+      const spec = CRITTERS[Math.floor(Math.random() * CRITTERS.length)];
+      const isShiny = Math.random() < 0.03; // 約1/33で色違い
+      const cp = Math.round(spec.baseCp * (0.65 + Math.random() * 0.7) * (1 + (save.lv - 1) * 0.04));
+      const w = {
+        uid: 'w_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        specId: spec.id, cp, isShiny,
+        lat: state.pos.lat + dLat,
+        lng: state.pos.lng + dLng,
+        expireAt: Date.now() + 180000
+      };
+      state.wilds.push(w);
+      const m = L.marker([w.lat, w.lng], { icon: buildWildIcon(w) }).addTo(map);
+      m.on('click', () => onWildClick(w));
+      state.wildMarkers.set(w.uid, m);
+    }
+  }
+
+  function onWildClick(w) {
+    Sound.unlock();
+    const dist = Math.round(haversineM(state.pos.lat, state.pos.lng, w.lat, w.lng));
+    if (dist > RANGE_METERS) {
+      if (state.mode === 'manual') {
+        state.walkTarget = { lat: w.lat, lng: w.lng };
+        state.autoWalk = false;
+        updateToolBtns();
+        toast(`距離 約${dist}m：そこへ歩いています！`);
+      } else {
+        toast(`距離 約${dist}m：もう少し歩いて近づこう！`);
+      }
+      return;
+    }
+    openCatchScreen(w);
+  }
+
+  /* =========================================================
+   * 8. 本格捕獲画面（カーブボール＆縮小リング＆揺れ）
+   * ======================================================= */
+  const cs = {
+    active: false, ballType: 'normal', zuri: false, pinap: false,
+    phase: 'idle', ring: 1.0, ringDir: -1, ringRAF: null,
+    dragging: false, startX: 0, startY: 0, lastX: 0, curX: 0, curY: 0,
+    spinAccum: 0, isCurve: false, throwLabel: '', throwBonus: 0
+  };
+
+  function getCatchChance() {
+    const sp = getSpec(state.activeWild.specId);
+    const bMult = cs.ballType === 'hyper' ? 1.85 : cs.ballType === 'super' ? 1.45 : 1.0;
+    const berry = cs.zuri ? 1.45 : 1.0;
+    return Math.min(0.96, sp.catchRate * bMult * berry * (1 + cs.throwBonus * 0.18 + (cs.isCurve ? 0.18 : 0)));
+  }
+
+  function openCatchScreen(w) {
+    Sound.encounter();
+    if (w.isShiny) Sound.shiny();
+    state.activeWild = w;
+    cs.active = true; cs.phase = 'idle'; cs.zuri = false; cs.pinap = false;
+    cs.isCurve = false; cs.spinAccum = 0; cs.ring = 1.0; cs.ringDir = -1;
+
+    const scr = document.getElementById('catch-screen');
+    scr.className = 'active ' + (save.settings.theme === 'night' ? 'bg-night' : save.settings.theme === 'pastel' ? 'bg-pastel' : '');
+    const sp = getSpec(w.specId);
+    document.getElementById('catch-cp').textContent = `CP ${w.cp}`;
+    document.getElementById('catch-name').textContent = `${w.isShiny ? '✨ ' : ''}${sp.name}`;
+    document.getElementById('catch-type').textContent = sp.type;
+    const svgEl = document.getElementById('catch-critter-svg');
+    svgEl.innerHTML = drawCritterSVG(w.specId, w.isShiny);
+    svgEl.classList.remove('absorbed');
+    document.getElementById('active-berry-pill').classList.remove('show');
+    document.getElementById('throw-feedback').classList.remove('show');
+    resetBallPos();
+    updateCatchCounts();
+    tickCatchRing();
+  }
+
+  function closeCatchScreen() {
+    cs.active = false;
+    cancelAnimationFrame(cs.ringRAF);
+    document.getElementById('catch-screen').classList.remove('active');
+    document.getElementById('result-modal').classList.remove('active');
+  }
+
+  function updateCatchCounts() {
+    document.getElementById('cnt-normal').textContent = save.balls.normal;
+    document.getElementById('cnt-super').textContent = save.balls.super;
+    document.getElementById('cnt-hyper').textContent = save.balls.hyper;
+    document.getElementById('cnt-zuri').textContent = save.berries.zuri;
+    document.getElementById('cnt-pinap').textContent = save.berries.pinap;
+    const ballEl = document.getElementById('ball-entity');
+    ballEl.className = cs.ballType === 'normal' ? '' : cs.ballType;
+  }
+
+  function resetBallPos() {
+    const b = document.getElementById('ball-entity');
+    b.style.transition = 'none';
+    b.style.left = '50%';
+    b.style.bottom = '18px';
+    b.style.transform = 'translateX(-50%) scale(1)';
+    b.classList.remove('curve-glow', 'shaking');
+    cs.isCurve = false; cs.spinAccum = 0;
+  }
+
+  function tickCatchRing() {
+    if (!cs.active) return;
+    if (cs.phase === 'idle' || cs.phase === 'drag') {
+      cs.ring += cs.ringDir * 0.014;
+      if (cs.ring <= 0.25) { cs.ring = 0.25; cs.ringDir = 1; }
+      if (cs.ring >= 1.0) { cs.ring = 1.0; cs.ringDir = -1; }
+      const rEl = document.getElementById('catch-ring-inner');
+      rEl.style.transform = `scale(${cs.ring})`;
+      const p = getCatchChance();
+      rEl.style.borderColor = p >= 0.7 ? '#22c55e' : p >= 0.45 ? '#eab308' : p >= 0.25 ? '#f97316' : '#ef4444';
+    }
+    cs.ringRAF = requestAnimationFrame(tickCatchRing);
+  }
+
+  function performThrow() {
+    if (cs.phase !== 'idle' && cs.phase !== 'drag') return;
+    if (save.balls[cs.ballType] <= 0) { toast('このボールがありません！'); return; }
+    save.balls[cs.ballType]--;
+    updateCatchCounts();
+    cs.phase = 'fly';
+    Sound.ballThrow();
+
+    if (cs.ring < 0.42) { cs.throwBonus = 3; cs.throwLabel = 'Excellent!'; }
+    else if (cs.ring < 0.68) { cs.throwBonus = 2; cs.throwLabel = 'Great!'; }
+    else { cs.throwBonus = 1; cs.throwLabel = 'Nice!'; }
+    if (cs.throwBonus >= 2) {
+      const tg = save.tasks.find(t => t.id === 't_great' && !t.claimed);
+      if (tg) tg.prog = Math.min(tg.target, tg.prog + 1);
+    }
+
+    const fb = document.getElementById('throw-feedback');
+    fb.textContent = cs.throwLabel + (cs.isCurve ? ' + カーブ!' : '');
+    fb.classList.add('show');
+    setTimeout(() => fb.classList.remove('show'), 1100);
+
+    const b = document.getElementById('ball-entity');
+    b.style.transition = 'all 0.42s cubic-bezier(0.22, 1, 0.36, 1)';
+    b.style.bottom = '50%';
+    b.style.transform = 'translateX(-50%) scale(0.62)';
+
+    setTimeout(() => {
+      document.getElementById('catch-critter-svg').classList.add('absorbed');
+      startBallShakes();
+    }, 430);
+  }
+
+  function startBallShakes() {
+    cs.phase = 'shake';
+    const chance = getCatchChance();
+    const willCatch = Math.random() < chance;
+    const shakes = willCatch ? 3 : 1 + Math.floor(Math.random() * 2);
+    let count = 0;
+    const b = document.getElementById('ball-entity');
+
+    const step = () => {
+      count++;
+      if (count <= shakes) {
+        Sound.shake();
+        b.classList.remove('shaking');
+        void b.offsetWidth;
+        b.classList.add('shaking');
+        setTimeout(step, 680);
+      } else if (willCatch) {
+        finishCatchSuccess();
+      } else {
+        Sound.escape();
+        document.getElementById('catch-critter-svg').classList.remove('absorbed');
+        resetBallPos();
+        cs.phase = 'idle';
+        toast('あっ！ボールからとびだした！');
+      }
+    };
+    setTimeout(step, 350);
+  }
+
+  function finishCatchSuccess() {
+    Sound.catchOk();
+    const w = state.activeWild;
+    const sp = getSpec(w.specId);
+    const isNew = !save.dex[sp.id];
+    const candyGain = cs.pinap ? 6 : 3;
+    const xpGain = 150 + (isNew ? 350 : 0) + cs.throwBonus * 50 + (cs.isCurve ? 30 : 0);
+
+    save.dex[sp.id] = save.dex[sp.id] || { count: 0, maxCp: 0, shiny: false };
+    save.dex[sp.id].count++;
+    save.dex[sp.id].maxCp = Math.max(save.dex[sp.id].maxCp, w.cp);
+    if (w.isShiny) save.dex[sp.id].shiny = true;
+    save.candies[sp.id] = (save.candies[sp.id] || 0) + candyGain;
+    save.dust += 150;
+    save.caught++;
+    save.box.push({ uid: w.uid, specId: sp.id, cp: w.cp, isShiny: w.isShiny, fav: false, caughtAt: Date.now() });
+
+    // マップから削除
+    state.wilds = state.wilds.filter(x => x.uid !== w.uid);
+    const mk = state.wildMarkers.get(w.uid);
+    if (mk) { map.removeLayer(mk); state.wildMarkers.delete(w.uid); }
+
+    const tc = save.tasks.find(t => t.id === 't_catch' && !t.claimed);
+    if (tc) tc.prog = Math.min(tc.target, tc.prog + 1);
+    addXp(xpGain);
+
+    document.getElementById('res-head').textContent = isNew ? '🎉 図鑑に新規登録！' : 'つかまえた！';
+    document.getElementById('res-svg').innerHTML = drawCritterSVG(sp.id, w.isShiny);
+    document.getElementById('res-name').textContent = `${w.isShiny ? '✨ ' : ''}${sp.name} (CP ${w.cp})`;
+    document.getElementById('res-detail').innerHTML = `
+      <div>${cs.throwLabel}${cs.isCurve ? ' / カーブボール！' : ''}</div>
+      <div>⭐ XP +${xpGain} ／ ✨ ほしのすな +150</div>
+      <div>🍬 ${sp.name}のアメ +${candyGain}${cs.pinap ? '（パイル2倍!）' : ''}</div>
+    `;
+    document.getElementById('result-modal').classList.add('active');
+    persist();
+  }
+
+  /* ボールのドラッグ＋カーブ判定 */
+  const ballEl = document.getElementById('ball-entity');
+  ballEl.addEventListener('pointerdown', e => {
+    if (cs.phase !== 'idle') return;
+    Sound.unlock();
+    cs.dragging = true; cs.phase = 'drag';
+    cs.startX = e.clientX; cs.startY = e.clientY;
+    cs.lastX = e.clientX; cs.curX = e.clientX; cs.curY = e.clientY;
+    cs.spinAccum = 0; cs.isCurve = false;
+    ballEl.setPointerCapture(e.pointerId);
+  });
+  ballEl.addEventListener('pointermove', e => {
+    if (!cs.dragging) return;
+    const dx = e.clientX - cs.lastX;
+    cs.spinAccum += Math.abs(dx);
+    if (cs.spinAccum > 140 && !cs.isCurve) {
+      cs.isCurve = true;
+      ballEl.classList.add('curve-glow');
+      Sound.curve();
+    }
+    cs.lastX = e.clientX; cs.curX = e.clientX; cs.curY = e.clientY;
+    ballEl.style.transform = `translate(calc(-50% + ${e.clientX - cs.startX}px), ${e.clientY - cs.startY}px)`;
+  });
+  const endBallDrag = () => {
+    if (!cs.dragging) return;
+    cs.dragging = false;
+    const dy = cs.startY - cs.curY;
+    if (dy > 42) performThrow();
+    else { cs.phase = 'idle'; resetBallPos(); }
+  };
+  ballEl.addEventListener('pointerup', endBallDrag);
+  ballEl.addEventListener('pointercancel', endBallDrag);
+
+  /* =========================================================
+   * 9. メニュータブ（ボックス・ずかん・バッグ・リサーチ・設定）
+   * ======================================================= */
+  let currentTab = 'box';
+  let boxSort = 'cp';
+
+  function openMenu(tab = 'box') {
+    currentTab = tab;
+    document.querySelectorAll('#menu-tabs .m-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    const body = document.getElementById('menu-body');
+    body.innerHTML = '';
+
+    if (tab === 'box') {
+      document.getElementById('menu-title').textContent = `ボックス (${save.box.length}匹)`;
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;';
+      [['cp','CP順'],['dex','図鑑No'],['new','新着'],['fav','お気に入り']].forEach(([k, label]) => {
+        const b = document.createElement('button');
+        b.className = boxSort === k ? 'btn-primary' : 'btn-secondary';
+        b.style.padding = '5px 10px'; b.style.fontSize = '11px';
+        b.textContent = label;
+        b.onclick = () => { boxSort = k; openMenu('box'); };
+        bar.appendChild(b);
+      });
+      body.appendChild(bar);
+
+      if (!save.box.length) {
+        body.innerHTML += '<p style="text-align:center;color:#64748b;padding:24px 0;">まだクリッターがいません。マップでタップして捕まえよう！</p>';
+      } else {
+        const list = [...save.box].sort((a, b) => {
+          if (boxSort === 'cp') return b.cp - a.cp;
+          if (boxSort === 'dex') return a.specId - b.specId;
+          if (boxSort === 'fav') return (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || b.cp - a.cp;
+          return (b.caughtAt || 0) - (a.caughtAt || 0);
+        });
+        const grid = document.createElement('div'); grid.className = 'grid-cards';
+        list.forEach(mon => {
+          const sp = getSpec(mon.specId);
+          const card = document.createElement('div');
+          card.className = 'card' + (mon.isShiny ? ' shiny' : '');
+          card.innerHTML = `${mon.fav ? '<span class="fav-star">⭐</span>' : ''}${drawCritterSVG(sp.id, mon.isShiny)}<div class="cp">CP ${mon.cp}</div><div class="nm">${mon.isShiny ? '✨' : ''}${sp.name}</div>`;
+          card.onclick = () => openDetail(mon);
+          grid.appendChild(card);
+        });
+        body.appendChild(grid);
+      }
+    } else if (tab === 'dex') {
+      const found = Object.keys(save.dex).length;
+      document.getElementById('menu-title').textContent = `ずかん (${found} / ${CRITTERS.length})`;
+      const grid = document.createElement('div'); grid.className = 'grid-cards';
+      CRITTERS.forEach(sp => {
+        const d = save.dex[sp.id];
+        const card = document.createElement('div');
+        card.className = 'card' + (d ? '' : ' sil');
+        card.innerHTML = `${drawCritterSVG(sp.id, d && d.shiny)}<div class="cp">No.${String(sp.id).padStart(2,'0')}</div><div class="nm">${d ? sp.name : '???'}</div>`;
+        grid.appendChild(card);
+      });
+      body.appendChild(grid);
+    } else if (tab === 'bag') {
+      document.getElementById('menu-title').textContent = 'バッグ・ふかそうち';
+      [['🔴 クリッターボール', save.balls.normal], ['🔵 スーパーボール', save.balls.super], ['🟡 ハイパーボール', save.balls.hyper],
+       ['🍇 ズリのみ（捕獲率UP）', save.berries.zuri], ['🍍 パイルのみ（アメ2倍）', save.berries.pinap]].forEach(([label, cnt]) => {
+        const r = document.createElement('div'); r.className = 'row-item';
+        r.innerHTML = `<b>${label}</b><b>×${cnt}</b>`;
+        body.appendChild(r);
+      });
+      const h = document.createElement('div');
+      h.style.cssText = 'font-weight:900;font-size:13px;color:#0f766e;margin:12px 0 6px;';
+      h.textContent = '🥚 おさんぽタマゴ（実距離・手動距離で孵化）';
+      body.appendChild(h);
+      save.eggs.forEach(egg => {
+        const pct = Math.min(100, (egg.progM / egg.goalM) * 100);
+        const r = document.createElement('div'); r.className = 'row-item'; r.style.display = 'block';
+        r.innerHTML = `<div style="display:flex;justify-content:space-between;"><b>${egg.label}</b><span>${(egg.progM/1000).toFixed(2)} / ${(egg.goalM/1000).toFixed(1)} km</span></div>
+          <div class="prog-bar"><div class="prog-fill" style="width:${pct}%"></div></div>`;
+        body.appendChild(r);
+      });
+    } else if (tab === 'research') {
+      document.getElementById('menu-title').textContent = 'リサーチタスク';
+      save.tasks.forEach(t => {
+        const r = document.createElement('div'); r.className = 'row-item';
+        r.innerHTML = `<div><b>${t.title}</b><div style="font-size:11px;color:#64748b;">進行：${t.prog} / ${t.target}</div></div>`;
+        if (t.claimed) r.innerHTML += '<span style="color:#10b981;font-weight:900;">受取済</span>';
+        else if (t.prog >= t.target) {
+          const btn = document.createElement('button'); btn.className = 'btn-primary'; btn.textContent = 'うけとる';
+          btn.onclick = () => {
+            t.claimed = true;
+            if (t.reward.dust) save.dust += t.reward.dust;
+            if (t.reward.xp) addXp(t.reward.xp);
+            if (t.reward.ballSuper) save.balls.super += t.reward.ballSuper;
+            if (t.reward.ballHyper) save.balls.hyper += t.reward.ballHyper;
+            if (t.reward.zuri) save.berries.zuri += t.reward.zuri;
+            if (t.reward.pinap) save.berries.pinap += t.reward.pinap;
+            toast('🎁 報酬を受け取りました！');
+            updateHud(); persist(); openMenu('research');
+          };
+          r.appendChild(btn);
+        }
+        body.appendChild(r);
+      });
+    } else if (tab === 'settings') {
+      document.getElementById('menu-title').textContent = 'せってい・GPS診断';
+      body.innerHTML = `
+        <div class="row-item"><b>地図スタイル</b>
+          <div style="display:flex;gap:4px;">
+            <button class="${save.settings.theme==='osm'?'btn-primary':'btn-secondary'}" data-th="osm" style="padding:5px 9px;font-size:11px;">標準</button>
+            <button class="${save.settings.theme==='pastel'?'btn-primary':'btn-secondary'}" data-th="pastel" style="padding:5px 9px;font-size:11px;">パステル</button>
+            <button class="${save.settings.theme==='night'?'btn-primary':'btn-secondary'}" data-th="night" style="padding:5px 9px;font-size:11px;">ナイト</button>
+          </div>
+        </div>
+        <div class="row-item"><b>効果音</b><button class="btn-secondary" id="st-sound">${save.settings.sound ? 'ON' : 'OFF'}</button></div>
+        <div class="row-item"><b>手動歩行速度</b>
+          <div style="display:flex;gap:4px;">
+            <button class="${save.settings.speedMult===1?'btn-primary':'btn-secondary'}" data-sp="1" style="padding:5px 9px;font-size:11px;">1倍</button>
+            <button class="${save.settings.speedMult===3?'btn-primary':'btn-secondary'}" data-sp="3" style="padding:5px 9px;font-size:11px;">3倍</button>
+            <button class="${save.settings.speedMult===8?'btn-primary':'btn-secondary'}" data-sp="8" style="padding:5px 9px;font-size:11px;">8倍</button>
+          </div>
+        </div>
+        <div class="row-item"><b>実在スポット取得</b><button class="btn-primary" id="st-overpass" style="padding:6px 12px;font-size:11px;">Overpass読込</button></div>
+        <div class="row-item" style="display:block;">
+          <b>テスト地点へジャンプ</b>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px;">
+            ${TEST_LOCATIONS.map(l => `<button class="btn-secondary" data-jump="${l.id}" style="font-size:11px;padding:6px 10px;">${l.name}</button>`).join('')}
+          </div>
+        </div>
+        <div style="font-weight:900;font-size:12px;margin:10px 0 5px;">📡 GPS診断ログ</div>
+        <div class="diag-box">プロトコル: ${location.protocol} (${location.protocol==='https:'||location.hostname==='localhost'?'セキュアOK':'非HTTPS'})
+Geolocation: ${'geolocation' in navigator ? '対応' : '非対応'}
+モード: ${state.mode} / 速度: ${state.gpsSpeedKmh.toFixed(1)} km/h
+現在地: ${state.pos.lat.toFixed(5)}, ${state.pos.lng.toFixed(5)}
+精度: ${state.gpsAcc !== null ? '±' + Math.round(state.gpsAcc) + 'm' : '未取得'}
+状態: ${state.gpsDiagMsg}</div>
+        <div style="margin-top:12px;text-align:center;"><button class="btn-danger" id="st-reset">セーブデータを初期化</button></div>
+      `;
+      body.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { applyTheme(b.dataset.th); openMenu('settings'); });
+      body.querySelector('#st-sound').onclick = () => { save.settings.sound = !save.settings.sound; Sound.enabled = save.settings.sound; persist(); openMenu('settings'); };
+      body.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { save.settings.speedMult = parseInt(b.dataset.sp, 10); persist(); openMenu('settings'); });
+      body.querySelector('#st-overpass').onclick = () => { document.getElementById('menu-modal').classList.remove('active'); fetchOverpassSpots(); };
+      body.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => {
+        const loc = TEST_LOCATIONS.find(x => x.id === b.dataset.jump);
+        if (!loc) return;
+        switchToManual();
+        state.pos.lat = loc.lat; state.pos.lng = loc.lng;
+        if (mapReady) map.setView([loc.lat, loc.lng], 17);
+        generateProceduralSpots(loc.lat, loc.lng);
+        spawnWildsAround(4);
+        updateTrainerVisual();
+        document.getElementById('menu-modal').classList.remove('active');
+        toast(`📍 ${loc.name} へ移動しました`);
+      });
+      body.querySelector('#st-reset').onclick = () => {
+        localStorage.removeItem(SAVE_KEY);
+        save = defaultSave();
+        persist(); updateHud(); openMenu('settings');
+        toast('セーブデータを初期化しました');
+      };
+    }
+    document.getElementById('menu-modal').classList.add('active');
+  }
+
+  function openDetail(mon) {
+    const sp = getSpec(mon.specId);
+    const candy = save.candies[sp.id] || 0;
+    document.getElementById('det-title').textContent = (mon.isShiny ? '✨ ' : '') + sp.name;
+    const body = document.getElementById('det-body');
+    body.innerHTML = `
+      <div style="width:120px;height:120px;margin:0 auto;">${drawCritterSVG(sp.id, mon.isShiny)}</div>
+      <div style="font-size:20px;font-weight:900;color:#0f766e;">CP ${mon.cp}</div>
+      <span class="type-pill" style="background:${TYPE_COLORS[sp.type]||'#64748b'};">${sp.type}</span>
+      <p style="font-size:12px;color:#475569;margin:8px 0;">${sp.desc}</p>
+      <div style="background:#f1f5f9;border-radius:12px;padding:8px;font-size:12.5px;font-weight:800;margin-bottom:10px;">
+        アメ：${candy} ／ ほしのすな：${save.dust}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button class="btn-primary" id="det-fav">${mon.fav ? '⭐ お気に入り解除' : '☆ お気に入り登録'}</button>
+        <button class="btn-primary" id="det-up">きょうか（すな200・アメ2）</button>
+        ${sp.evolveTo ? `<button class="btn-primary" style="background:#f59e0b;" id="det-evo">しんか！（アメ${sp.candy}）</button>` : ''}
+        <button class="btn-secondary" id="det-send">博士へ送る（アメ+1）</button>
+      </div>
+    `;
+    body.querySelector('#det-fav').onclick = () => { mon.fav = !mon.fav; persist(); openDetail(mon); openMenu('box'); };
+    body.querySelector('#det-up').onclick = () => {
+      if (save.dust < 200 || (save.candies[sp.id] || 0) < 2) { toast('すな・アメが足りません'); return; }
+      save.dust -= 200; save.candies[sp.id] -= 2; mon.cp += 45;
+      Sound.tap(); persist(); updateHud(); openDetail(mon); openMenu('box');
+    };
+    const evBtn = body.querySelector('#det-evo');
+    if (evBtn) evBtn.onclick = () => {
+      if ((save.candies[sp.id] || 0) < sp.candy) { toast('アメが足りません'); return; }
+      save.candies[sp.id] -= sp.candy;
+      const next = getSpec(sp.evolveTo);
+      mon.specId = next.id;
+      mon.cp = Math.round(mon.cp * 1.58);
+      save.dex[next.id] = save.dex[next.id] || { count: 0, maxCp: 0, shiny: false };
+      save.dex[next.id].count++;
+      save.dex[next.id].maxCp = Math.max(save.dex[next.id].maxCp, mon.cp);
+      if (mon.isShiny) save.dex[next.id].shiny = true;
+      Sound.evolve();
+      toast(`✨ ${next.name} にしんかした！`);
+      persist(); openDetail(mon); openMenu('box');
+    };
+    body.querySelector('#det-send').onclick = () => {
+      save.box = save.box.filter(x => x.uid !== mon.uid);
+      save.candies[sp.id] = (save.candies[sp.id] || 0) + 1;
+      document.getElementById('detail-modal').classList.remove('active');
+      toast('博士へ送りました（アメ+1）');
+      persist(); openMenu('box');
+    };
+    document.getElementById('detail-modal').classList.add('active');
+  }
+
+  /* =========================================================
+   * 10. 手動操作（ジョイスティック・キーボード・自動さんぽ）
+   * ======================================================= */
+  const joyZone = document.getElementById('joystick-zone');
+  const joyKnob = document.getElementById('joystick-knob');
+  let joyVec = { x: 0, y: 0 }, joyActive = false;
+
+  function setJoy(cx, cy) {
+    const r = joyZone.getBoundingClientRect();
+    const dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+    const max = r.width * 0.36, d = Math.hypot(dx, dy), cl = Math.min(max, d);
+    const nx = d ? dx / d : 0, ny = d ? dy / d : 0;
+    joyKnob.style.transform = `translate(${nx * cl}px, ${ny * cl}px)`;
+    joyVec.x = nx * (cl / max); joyVec.y = ny * (cl / max);
+    state.walkTarget = null; state.autoWalk = false;
+  }
+  const onJoyStart = e => {
+    e.preventDefault(); e.stopPropagation();
+    Sound.unlock(); joyActive = true;
+    const p = e.touches ? e.touches[0] : e;
+    setJoy(p.clientX, p.clientY);
+  };
+  const onJoyMove = e => {
+    if (!joyActive) return;
+    e.preventDefault(); e.stopPropagation();
+    const p = e.touches ? e.touches[0] : e;
+    setJoy(p.clientX, p.clientY);
+  };
+  const onJoyEnd = e => {
+    if (!joyActive) return;
+    e.preventDefault(); e.stopPropagation();
+    joyActive = false; joyVec = { x: 0, y: 0 };
+    joyKnob.style.transform = 'translate(0,0)';
+  };
+  joyZone.addEventListener('touchstart', onJoyStart, { passive: false });
+  joyZone.addEventListener('touchmove', onJoyMove, { passive: false });
+  joyZone.addEventListener('touchend', onJoyEnd, { passive: false });
+  joyZone.addEventListener('mousedown', onJoyStart);
+  window.addEventListener('mousemove', onJoyMove);
+  window.addEventListener('mouseup', onJoyEnd);
+
+  const keys = {};
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d'].includes(k)) {
+      keys[k] = true;
+      if (gameStarted && state.mode === 'manual') e.preventDefault();
+    }
+    if (e.key === 'Shift') keys['shift'] = true;
+  }, { passive: false });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; if (e.key === 'Shift') keys['shift'] = false; });
+
+  let lastLoop = performance.now();
+  function gameLoop(now) {
+    const dt = Math.min(0.05, (now - lastLoop) / 1000);
+    lastLoop = now;
+
+    if (gameStarted && mapReady && state.mode === 'manual') {
+      let vx = joyVec.x, vy = joyVec.y;
+      if (keys['arrowleft'] || keys['a']) vx -= 1;
+      if (keys['arrowright'] || keys['d']) vx += 1;
+      if (keys['arrowup'] || keys['w']) vy -= 1;
+      if (keys['arrowdown'] || keys['s']) vy += 1;
+
+      const dash = keys['shift'] ? 2.2 : 1;
+      const baseSpeedMs = 1.6 * (save.settings.speedMult || 1) * dash;
+
+      if (Math.hypot(vx, vy) > 0.08) {
+        const l = Math.hypot(vx, vy); vx /= l; vy /= l;
+        const moveM = baseSpeedMs * dt * 4.5;
+        state.pos.lat += (-vy * moveM) / 111320;
+        state.pos.lng += (vx * moveM) / (111320 * Math.cos(state.pos.lat * Math.PI / 180));
+        state.heading = (Math.atan2(vx, -vy) * 180 / Math.PI + 360) % 360;
+        addDistance(moveM);
+        updateTrainerVisual();
+      } else if (state.walkTarget) {
+        const dist = haversineM(state.pos.lat, state.pos.lng, state.walkTarget.lat, state.walkTarget.lng);
+        if (dist < 4) {
+          state.walkTarget = null;
+        } else {
+          const moveM = Math.min(dist, baseSpeedMs * dt * 5);
+          const ratio = moveM / dist;
+          state.heading = (Math.atan2(state.walkTarget.lng - state.pos.lng, state.walkTarget.lat - state.pos.lat) * 180 / Math.PI + 360) % 360;
+          state.pos.lat += (state.walkTarget.lat - state.pos.lat) * ratio;
+          state.pos.lng += (state.walkTarget.lng - state.pos.lng) * ratio;
+          addDistance(moveM);
+          updateTrainerVisual();
+        }
+      } else if (state.autoWalk && state.spots.length) {
+        const sp = state.spots[state.autoWalkIdx % state.spots.length];
+        const dist = haversineM(state.pos.lat, state.pos.lng, sp.lat, sp.lng);
+        if (dist < 12) { state.autoWalkIdx++; }
+        else {
+          const moveM = Math.min(dist, baseSpeedMs * dt * 3.5);
+          const ratio = moveM / dist;
+          state.heading = (Math.atan2(sp.lng - state.pos.lng, sp.lat - state.pos.lat) * 180 / Math.PI + 360) % 360;
+          state.pos.lat += (sp.lat - state.pos.lat) * ratio;
+          state.pos.lng += (sp.lng - state.pos.lng) * ratio;
+          addDistance(moveM);
+          updateTrainerVisual();
+        }
+      }
+    }
+
+    if (gameStarted && mapReady) {
+      state.spawnTimer += dt;
+      if (state.spawnTimer > 12) {
+        state.spawnTimer = 0;
+        const nowMs = Date.now();
+        state.wilds = state.wilds.filter(w => {
+          if (nowMs > w.expireAt) {
+            const mk = state.wildMarkers.get(w.uid);
+            if (mk) { map.removeLayer(mk); state.wildMarkers.delete(w.uid); }
+            return false;
+          }
+          return true;
+        });
+        spawnWildsAround(1);
+      }
+    }
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  /* =========================================================
+   * 11. イベント紐付け & 起動
+   * ======================================================= */
+  document.getElementById('title-monsters').innerHTML =
+    `<div>${drawCritterSVG(1, false)}</div><div>${drawCritterSVG(4, true)}</div><div>${drawCritterSVG(7, false)}</div>`;
+
+  applyTheme(save.settings.theme);
+
+  async function startGame(useGps) {
+    Sound.unlock(); Sound.tap();
+    try {
+      await loadLeaflet();
+    } catch (e) {
+      toast('Leaflet.js読み込み失敗：ネット接続を確認して再読み込みしてください', 5000);
+      return;
+    }
+    document.getElementById('title-overlay').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    gameStarted = true;
+    initMap();
+    setTimeout(() => { if (map) map.invalidateSize(); }, 180);
+    window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
+    if (useGps) startRealGps(true); else switchToManual();
+    updateHud(); updateFollowBtn(); updateToolBtns();
+  }
+
+  document.getElementById('btn-start-gps').onclick = () => startGame(true);
+  document.getElementById('btn-start-manual').onclick = () => startGame(false);
+  document.getElementById('btn-mode-toggle').onclick = () => {
+    Sound.unlock(); Sound.tap();
+    if (state.mode === 'manual') startRealGps(true); else switchToManual();
+  };
+  document.getElementById('btn-follow').onclick = () => {
+    Sound.tap(); state.followCamera = !state.followCamera; updateFollowBtn();
+    if (state.followCamera && mapReady) map.panTo([state.pos.lat, state.pos.lng], { animate: true });
+  };
+  document.getElementById('btn-tap-move').onclick = () => {
+    Sound.tap(); state.tapMoveMode = !state.tapMoveMode; updateToolBtns();
+    toast(state.tapMoveMode ? '👆 地図をタップした場所へ歩いて移動できます' : 'タップ移動をOFFにしました');
+  };
+  document.getElementById('btn-auto-walk').onclick = () => {
+    Sound.tap();
+    if (state.mode !== 'manual') switchToManual();
+    state.autoWalk = !state.autoWalk; state.walkTarget = null;
+    updateToolBtns();
+    if (state.autoWalk) toast('🚶 近くのスポット周辺を自動おさんぽします');
+  };
+  document.getElementById('btn-overpass').onclick = () => { Sound.tap(); fetchOverpassSpots(); };
+  document.getElementById('btn-open-trainer').onclick = () => openMenu('box');
+  document.getElementById('btn-open-settings').onclick = () => openMenu('settings');
+  document.getElementById('btn-main-menu').onclick = () => { Sound.tap(); openMenu(currentTab); };
+  document.getElementById('btn-menu-close').onclick = () => document.getElementById('menu-modal').classList.remove('active');
+  document.querySelectorAll('#menu-tabs .m-tab').forEach(b => b.onclick = () => openMenu(b.dataset.tab));
+  document.getElementById('btn-det-close').onclick = () => document.getElementById('detail-modal').classList.remove('active');
+  document.getElementById('btn-hatch-close').onclick = () => document.getElementById('hatch-modal').classList.remove('active');
+  document.getElementById('btn-hatch-ok').onclick = () => document.getElementById('hatch-modal').classList.remove('active');
+
+  document.getElementById('btn-spot-close').onclick = () => document.getElementById('spot-modal').classList.remove('active');
+  document.getElementById('btn-spot-spin').onclick = executeSpotSpin;
+  document.getElementById('spot-disc').onclick = executeSpotSpin;
+
+  document.getElementById('btn-catch-flee').onclick = closeCatchScreen;
+  document.getElementById('btn-res-close').onclick = closeCatchScreen;
+  document.getElementById('btn-res-ok').onclick = closeCatchScreen;
+  document.getElementById('btn-quick-throw').onclick = () => { Sound.unlock(); performThrow(); };
+  document.querySelectorAll('.c-item-btn[data-ball]').forEach(b => {
+    b.onclick = () => {
+      cs.ballType = b.dataset.ball;
+      document.querySelectorAll('.c-item-btn[data-ball]').forEach(x => x.classList.toggle('selected', x === b));
+      updateCatchCounts(); Sound.tap();
+    };
+  });
+  document.getElementById('btn-berry-zuri').onclick = () => {
+    if (cs.zuri || save.berries.zuri <= 0) return;
+    save.berries.zuri--; cs.zuri = true; updateCatchCounts();
+    const p = document.getElementById('active-berry-pill');
+    p.textContent = '🍇 ズリのみ使用中（捕獲率UP!）'; p.classList.add('show');
+    Sound.tap();
+  };
+  document.getElementById('btn-berry-pinap').onclick = () => {
+    if (cs.pinap || save.berries.pinap <= 0) return;
+    save.berries.pinap--; cs.pinap = true; updateCatchCounts();
+    const p = document.getElementById('active-berry-pill');
+    p.textContent = '🍍 パイルのみ使用中（アメ2倍!）'; p.classList.add('show');
+    Sound.tap();
+  };
+
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
